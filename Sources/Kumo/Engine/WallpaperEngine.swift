@@ -8,7 +8,8 @@ final class DesktopWindow: NSWindow {
     var occluded = false
     /// The display allowed to play sound (the one with the menu bar).
     var isPrimary = false
-    private let dimLayer = CALayer()
+    private var wallpaperView: NSView?
+    private var dimView: NSView?
 
     init(screen: NSScreen) {
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -28,27 +29,29 @@ final class DesktopWindow: NSWindow {
 
     func show(_ wp: Wallpaper) {
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        container.wantsLayer = true
         let view = WallpaperViewFactory.make(wp, state: state, primary: isPrimary)
         view.frame = container.bounds
         view.autoresizingMask = [.width, .height]
         container.addSubview(view)
+
         // Dimming sits above the wallpaper so desktop icons and widgets stay readable.
-        dimLayer.backgroundColor = NSColor.black.cgColor
-        dimLayer.frame = container.bounds
-        dimLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        dimLayer.zPosition = 10
-        container.layer?.addSublayer(dimLayer)
+        let dim = NSView(frame: container.bounds)
+        dim.wantsLayer = true
+        dim.layer?.backgroundColor = NSColor.black.cgColor
+        dim.autoresizingMask = [.width, .height]
+        container.addSubview(dim)
+
+        wallpaperView = view
+        dimView = dim
         contentView = container
         applyLiveSettings()
     }
 
     func applyLiveSettings() {
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.25)
-        dimLayer.opacity = Float(UserDefaults.standard.double(forKey: Settings.dim))
-        CATransaction.commit()
-        (contentView?.subviews.first as? LiveAdjustable)?.applyLiveSettings()
+        let amount = UserDefaults.standard.double(forKey: Settings.dim)
+        dimView?.alphaValue = amount
+        dimView?.isHidden = amount <= 0.001
+        (wallpaperView as? LiveAdjustable)?.applyLiveSettings()
     }
 }
 

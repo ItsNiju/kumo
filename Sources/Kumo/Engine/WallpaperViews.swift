@@ -140,8 +140,8 @@ final class VideoWallpaperView: NSView, LiveAdjustable {
     init(url: URL, state: PlaybackState, primary: Bool) {
         self.primary = primary
         super.init(frame: .zero)
-        wantsLayer = true
         layer = CALayer()
+        wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
 
         playerLayer.player = player
@@ -183,8 +183,8 @@ final class GIFWallpaperView: NSView, LiveAdjustable {
 
     init(url: URL, state: PlaybackState) {
         super.init(frame: .zero)
-        wantsLayer = true
         layer = CALayer()
+        wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         gifLayer.frame = bounds
         gifLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
@@ -259,8 +259,8 @@ final class GIFWallpaperView: NSView, LiveAdjustable {
 final class ImageWallpaperView: NSView, LiveAdjustable {
     init(url: URL) {
         super.init(frame: .zero)
-        wantsLayer = true
         layer = CALayer()
+        wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.contents = NSImage(contentsOf: url)
         applyLiveSettings()
