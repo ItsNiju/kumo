@@ -28,7 +28,7 @@
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
 - **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery or in Low Power Mode.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
-- **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, playback speed, all displays or just the main one, Dock icon, start quietly in the menu bar, default download quality, and storage cleanup.
+- **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, frame rate (Original, 60, 30, 24 or 15 fps), playback speed, all displays or just the main one, Dock icon, start quietly in the menu bar, default download quality, and storage cleanup.
 - Favorites, shuffle, auto-rotate (every 15 minutes to once a day, from all wallpapers or favorites only), launch at login and a menu bar menu.
 - **Automatic updates** from GitHub Releases.
 

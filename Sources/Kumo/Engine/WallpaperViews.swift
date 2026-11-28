@@ -13,6 +13,7 @@ final class PlaybackState: ObservableObject {
 enum Settings {
     // Wallpaper
     static let speed = "speed"
+    static let frameRate = "videoFrameRate" // 0 = the video's own rate
     static let scaling = "scaling"
     static let dim = "dimAmount"
     static let sound = "soundEnabled"
@@ -45,6 +46,7 @@ enum Settings {
         }
         d.register(defaults: [
             speed: 1.0,
+            frameRate: 0,
             scaling: Scaling.fill.rawValue,
             dim: 0.0,
             sound: false,
@@ -136,6 +138,7 @@ final class VideoWallpaperView: NSView, LiveAdjustable {
     private let playerLayer = AVPlayerLayer()
     private let primary: Bool
     private var bag: Set<AnyCancellable> = []
+    private var wantsPaused = false
 
     init(url: URL, state: PlaybackState, primary: Bool) {
         self.primary = primary
@@ -152,15 +155,34 @@ final class VideoWallpaperView: NSView, LiveAdjustable {
         applyLiveSettings()
         player.preventsDisplaySleepDuringVideoPlayback = false
         player.defaultRate = Float(UserDefaults.standard.double(forKey: Settings.speed))
-        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
 
         state.$paused
             .removeDuplicates()
             .sink { [weak self] paused in
                 guard let self else { return }
+                self.wantsPaused = paused
+                guard self.looper != nil else { return } // applied once the item is ready
                 if paused { self.player.pause() } else { self.player.play() }
             }
             .store(in: &bag)
+
+        Task { @MainActor [weak self] in await self?.start(url) }
+    }
+
+    /// Builds the looping item, with a frame rate cap if one is set.
+    private func start(_ url: URL) async {
+        let asset = AVURLAsset(url: url)
+        let item = AVPlayerItem(asset: asset)
+        let cap = UserDefaults.standard.integer(forKey: Settings.frameRate)
+        if cap > 0, let composition = try? await AVMutableVideoComposition.videoComposition(withPropertiesOf: asset) {
+            // Render at a fixed rate instead of following the source's frame timing.
+            // Caps above the source rate leave it unchanged (no duplicated frames).
+            composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(cap))
+            composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
+            item.videoComposition = composition
+        }
+        looper = AVPlayerLooper(player: player, templateItem: item)
+        if !wantsPaused { player.play() }
     }
 
     required init?(coder: NSCoder) { fatalError() }

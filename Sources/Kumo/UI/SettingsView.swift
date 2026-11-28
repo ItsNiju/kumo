@@ -183,6 +183,7 @@ private struct WallpaperPane: View {
     @AppStorage(Settings.sound) private var sound = false
     @AppStorage(Settings.volume) private var volume = 0.5
     @AppStorage(Settings.speed) private var speed = 1.0
+    @AppStorage(Settings.frameRate) private var frameRate = 0
     @AppStorage(Settings.displays) private var displays = DisplayMode.all.rawValue
     @AppStorage(Settings.rotateMinutes) private var rotateMinutes = 0
     @AppStorage(Settings.rotateSource) private var rotateSource = RotateSource.all.rawValue
@@ -218,6 +219,13 @@ private struct WallpaperPane: View {
                     }
                 }
                 .disabled(!sound)
+                Picker("Frame rate", selection: $frameRate) {
+                    Text("Original").tag(0)
+                    Text("60 fps").tag(60)
+                    Text("30 fps").tag(30)
+                    Text("24 fps").tag(24)
+                    Text("15 fps (lightest)").tag(15)
+                }
                 LabeledContent("Playback speed") {
                     HStack {
                         Slider(value: $speed, in: 0.25...2, step: 0.25)
@@ -231,7 +239,7 @@ private struct WallpaperPane: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Sound plays from the main display only, for wallpapers that have audio.")
+                Text("Lower frame rates use less energy. A cap above the video's own rate keeps it as it is. Sound plays from the main display only, for wallpapers that have audio.")
             }
 
             Section("Rotation") {
@@ -254,6 +262,7 @@ private struct WallpaperPane: View {
         .onChange(of: sound) { engine.applyLiveSettings() }
         .onChange(of: volume) { engine.applyLiveSettings() }
         .onChange(of: speed) { engine.reloadContent() }
+        .onChange(of: frameRate) { engine.reloadContent() }
         .onChange(of: displays) { engine.refreshDisplays() }
         .onChange(of: rotateMinutes) { engine.rescheduleRotation() }
     }
