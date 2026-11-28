@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum WidgetKind: String, CaseIterable, Identifiable {
-    case clock, calendar, upNext, weather, nowPlaying, music, worldClock, countdown, note
+    case clock, calendar, upNext, reminders, weather, nowPlaying, music, photo, worldClock, countdown, note
     case battery, system, network, storage
 
     var id: String { rawValue }
@@ -12,6 +12,8 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .clock: "Clock"
         case .calendar: "Calendar"
         case .upNext: "Up Next (today's events)"
+        case .reminders: "Reminders"
+        case .photo: "Photo frame"
         case .weather: "Weather"
         case .nowPlaying: "Wallpaper controls"
         case .music: "Music"
@@ -30,6 +32,8 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .clock: "clock.fill"
         case .calendar: "calendar"
         case .upNext: "list.bullet.rectangle.fill"
+        case .reminders: "checklist"
+        case .photo: "photo.fill"
         case .weather: "cloud.sun.fill"
         case .nowPlaying: "sparkles.tv.fill"
         case .music: "music.note"
@@ -52,6 +56,8 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .clock: CGSize(width: 320, height: 150)
         case .calendar: CGSize(width: 230, height: 230)
         case .upNext: CGSize(width: 320, height: 230)
+        case .reminders: CGSize(width: 320, height: 230)
+        case .photo: CGSize(width: 230, height: 230)
         case .weather: CGSize(width: 230, height: 150)
         case .nowPlaying: CGSize(width: 320, height: 110)
         case .music: CGSize(width: 320, height: 110)
@@ -110,6 +116,8 @@ extension Settings {
             widgetTint: 0,
             clock24h: false,
             clockSeconds: false,
+            widgetFocus: WidgetFocus.keep.rawValue,
+            photoInterval: 15,
         ]
         for kind in WidgetKind.allCases {
             defaults[kind.enabledKey] = [.clock, .calendar, .upNext, .nowPlaying].contains(kind)
@@ -132,7 +140,30 @@ final class WidgetManager: ObservableObject {
                                         object: nil, queue: .main) { _ in
             Task { @MainActor in WidgetManager.shared.clampAll() }
         })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in WidgetManager.shared.applyFocus(animated: true) }
+        })
         refresh()
+    }
+
+    /// Like Apple's desktop widgets: step back while you work in an app, come forward on the desktop.
+    func applyFocus(animated: Bool) {
+        let focus = WidgetFocus(rawValue: UserDefaults.standard.string(forKey: Settings.widgetFocus) ?? "") ?? .keep
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let onDesktop = front == nil || front == "com.apple.finder" || front == Bundle.main.bundleIdentifier
+        let alpha: CGFloat = onDesktop || focus == .keep ? 1 : (focus == .dim ? 0.4 : 0)
+        for window in windows.values {
+            window.ignoresMouseEvents = alpha == 0
+            if animated {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.35
+                    window.animator().alphaValue = alpha
+                }
+            } else {
+                window.alphaValue = alpha
+            }
+        }
     }
 
     /// Shows, hides and restyles widgets to match Settings.
@@ -155,6 +186,9 @@ final class WidgetManager: ObservableObject {
         EventsStore.shared.setActive(shown(.calendar, .upNext))
         WeatherStore.shared.setRunning(shown(.weather))
         if shown(.music) { MusicStore.shared.start() }
+        RemindersStore.shared.setActive(shown(.reminders))
+        PhotoStore.shared.setRunning(shown(.photo))
+        applyFocus(animated: false)
     }
 
     func resetPositions() {
@@ -233,6 +267,40 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
     /// Only the sticky note takes typing.
     override var canBecomeKey: Bool { kind == .note }
     override var canBecomeMain: Bool { false }
+
+    private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    private var dragging = false
+
+    /// Drag from anywhere on the widget (a short move threshold keeps clicks working).
+    /// The sticky note only drags by its header, so you can still select text.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            dragging = false
+            let locked = UserDefaults.standard.bool(forKey: Settings.widgetsLocked)
+            let inNoteBody = kind == .note && event.locationInWindow.y < frame.height - 44 * Self.currentScale
+            dragStart = locked || inNoteBody ? nil : (NSEvent.mouseLocation, frame.origin)
+        case .leftMouseDragged:
+            if let start = dragStart {
+                let p = NSEvent.mouseLocation
+                let dx = p.x - start.mouse.x, dy = p.y - start.mouse.y
+                if dragging || hypot(dx, dy) > 4 {
+                    dragging = true
+                    setFrameOrigin(NSPoint(x: start.origin.x + dx, y: start.origin.y + dy))
+                    return
+                }
+            }
+        case .leftMouseUp:
+            dragStart = nil
+            if dragging {
+                dragging = false
+                return // a drag, not a click
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 
     func windowDidMove(_ notification: Notification) {
         MainActor.assumeIsolated { WidgetManager.shared.didMove(self) }
@@ -325,15 +393,3 @@ enum WidgetTint: Int, CaseIterable, Identifiable {
     var color: NSColor? { self == .none ? nil : NSColor(swatch).withAlphaComponent(0.28) }
 }
 
-/// Drags the widget's window. Placed behind the content, so buttons keep working.
-struct WidgetDragArea: NSViewRepresentable {
-    final class DragView: NSView {
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) {
-            guard !UserDefaults.standard.bool(forKey: Settings.widgetsLocked) else { return }
-            window?.performDrag(with: event)
-        }
-    }
-    func makeNSView(context: Context) -> DragView { DragView() }
-    func updateNSView(_ nsView: DragView, context: Context) {}
-}

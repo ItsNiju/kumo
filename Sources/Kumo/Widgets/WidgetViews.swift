@@ -14,6 +14,8 @@ struct WidgetContent: View {
             case .clock: ClockWidget(s: scale)
             case .calendar: CalendarWidget(s: scale)
             case .upNext: UpNextWidget(s: scale)
+            case .reminders: RemindersWidget(s: scale)
+            case .photo: PhotoWidget(s: scale)
             case .weather: WeatherWidget(s: scale)
             case .nowPlaying: NowPlayingWidget(s: scale)
             case .music: MusicWidget(s: scale)
@@ -26,12 +28,11 @@ struct WidgetContent: View {
             case .storage: StorageWidget(s: scale)
             }
         }
-        .padding(18 * scale)
+        .padding(kind == .photo ? 0 : 18 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(.white)
         // Without a background the text needs a shadow to read on bright wallpapers.
         .shadow(color: .black.opacity(style == .minimal ? 0.55 : 0.18), radius: style == .minimal ? 6 : 2, y: 1)
-        .background(WidgetDragArea())
         .environment(\.colorScheme, .dark)
     }
 }

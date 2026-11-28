@@ -294,7 +294,13 @@ private struct WidgetsPane: View {
     @AppStorage(Settings.worldClocks[2]) private var z3 = "Asia/Tokyo"
     @AppStorage(Settings.countdownTitle) private var countdownTitle = "New Year"
     @AppStorage(Settings.countdownDate) private var countdownDate = 0.0
+    @AppStorage(WidgetKind.reminders.enabledKey) private var remindersOn = false
+    @AppStorage(WidgetKind.photo.enabledKey) private var photoOn = false
+    @AppStorage(Settings.widgetFocus) private var focus = WidgetFocus.keep.rawValue
+    @AppStorage(Settings.photoFolder) private var photoFolder = ""
+    @AppStorage(Settings.photoInterval) private var photoInterval = 15
     @ObservedObject private var events = EventsStore.shared
+    @ObservedObject private var reminders = RemindersStore.shared
     @State private var cityDraft = ""
 
     var body: some View {
@@ -334,6 +340,9 @@ private struct WidgetsPane: View {
                     }
                 }
                 .disabled(style == WidgetStyle.minimal.rawValue)
+                Picker("When an app is in front", selection: $focus) {
+                    ForEach(WidgetFocus.allCases) { Text($0.title).tag($0.rawValue) }
+                }
                 Toggle("Lock widgets in place", isOn: $locked)
                 Button("Reset Positions") { WidgetManager.shared.resetPositions() }
             } header: {
@@ -364,6 +373,46 @@ private struct WidgetsPane: View {
                     Text("Calendar and Up Next")
                 } footer: {
                     Text("Events come from the calendars in the Calendar app, including iCloud, Google and Exchange accounts. They never leave your Mac.")
+                }
+            }
+
+            if remindersOn {
+                Section {
+                    LabeledContent("Reminders access") {
+                        if reminders.authorized {
+                            Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if reminders.status == .notDetermined {
+                            Button("Allow Access") { reminders.requestAccess() }
+                        } else {
+                            Button("Open Privacy Settings") { reminders.openPrivacySettings() }
+                        }
+                    }
+                } header: {
+                    Text("Reminders")
+                } footer: {
+                    Text("Shows your open reminders, overdue first. Click the circle to mark one done.")
+                }
+            }
+
+            if photoOn {
+                Section {
+                    LabeledContent("Folder") {
+                        HStack {
+                            Text(photoFolder.isEmpty ? "None" : (photoFolder as NSString).lastPathComponent)
+                                .foregroundStyle(.secondary)
+                            Button("Choose…") { PhotoStore.shared.chooseFolder() }
+                        }
+                    }
+                    Picker("Change photo", selection: $photoInterval) {
+                        Text("Every minute").tag(1)
+                        Text("Every 5 minutes").tag(5)
+                        Text("Every 15 minutes").tag(15)
+                        Text("Every hour").tag(60)
+                    }
+                } header: {
+                    Text("Photo Frame")
+                } footer: {
+                    Text("Hover the photo and click the arrow to skip to the next one.")
                 }
             }
 
@@ -400,6 +449,8 @@ private struct WidgetsPane: View {
             }
         }
         .onAppear { cityDraft = city }
+        .onChange(of: focus) { WidgetManager.shared.applyFocus(animated: true) }
+        .onChange(of: photoInterval) { if photoOn { PhotoStore.shared.setRunning(true) } }
         .onChange(of: city) { Task { await WeatherStore.shared.refresh() } }
         .onChange(of: fahrenheit) { Task { await WeatherStore.shared.refresh() } }
         .onChange(of: enabled) { WidgetManager.shared.refresh() }
