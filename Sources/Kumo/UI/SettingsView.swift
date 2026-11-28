@@ -43,7 +43,7 @@ struct SettingsView: View {
                 Section {
                     Toggle("Live lock screen for video wallpapers", isOn: $nativeLockScreen)
                     if engine.nativeActive {
-                        Label("Playing natively on your desktop and lock screen", systemImage: "checkmark.circle.fill")
+                        Label("Live on your lock screen", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     } else if engine.preparingNative {
                         Label("Preparing video for the lock screen…", systemImage: "hourglass")
@@ -51,7 +51,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Live Lock Screen")
                 } footer: {
-                    Text("Video wallpapers (MotionBGs downloads and your imported videos) are added to macOS as a native Aerial named \"Kumo\", so the system itself plays them on the desktop and the lock screen, even when Kumo is closed. Your original wallpaper settings are backed up and come back with Restore Original Wallpaper.")
+                    Text("Video wallpapers (MotionBGs downloads and your imported videos) are added to macOS as a native Aerial named \"Kumo\", so the system plays them live on the lock screen and when you unlock. Kumo plays them on your desktop. Your original wallpaper settings are backed up and come back with Restore Original Wallpaper.")
                 }
             }
 

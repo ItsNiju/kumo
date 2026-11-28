@@ -24,7 +24,7 @@
 ## Features
 
 - **MotionBGs browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
-- **Live lock screen (macOS 26+)**. Video wallpapers are handed to macOS as a native Aerial, so the system itself plays them on your desktop and lock screen, even when Kumo is closed.
+- **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
 - **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
@@ -47,9 +47,11 @@ Kumo lives in the menu bar. Close the window any time and reopen it from the men
 
 macOS doesn't let apps draw on the lock screen. From macOS 26 on, the lock screen always shows the desktop wallpaper, and Apple's Aerial wallpapers are videos the system plays live. So Kumo registers your video as an extra Aerial:
 
-1. The video is converted to HEVC (video only) and saved next to Apple's Aerials in `~/Library/Application Support/com.apple.wallpaper/aerials/videos/`.
+1. The video is converted to HEVC (video only) and saved next to Apple's Aerials in `~/Library/Application Support/com.apple.wallpaper/aerials/videos/`. The loop is rotated to start one second in, because macOS uses a clip's first frame as its still image and first frames are often blurry transitions.
 2. It is added to an Aerial catalog under a **Kumo** category. On macOS 27 Kumo writes its own catalog (Apple's list plus the Kumo entry) and points the system at it with the `com.apple.wallpaper.aerial` preferences `AerialManifestLocalPathOverride` and `AerialManifestForceLocal`.
 3. The system wallpaper is set to that Aerial and the wallpaper service is restarted.
+
+macOS plays Aerials live on the lock screen but freezes them to a still on the desktop to save power, so Kumo keeps playing the video on your desktop itself.
 
 Everything is reversible. Your original settings are backed up to `~/Library/Application Support/Kumo/Backups`, and picking a GIF or image, deleting the wallpaper, turning off **Live Lock Screen** in Settings, or clicking **Restore Original Wallpaper** removes every change. If you pick another wallpaper in System Settings, Kumo steps aside instead of switching it back. GIFs and still images put a high-resolution still on the lock screen instead.
 

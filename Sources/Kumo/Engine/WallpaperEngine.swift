@@ -39,8 +39,9 @@ final class WallpaperEngine: ObservableObject {
     @Published var userPaused = false { didSet { updatePause() } }
     @Published private(set) var statusMessage: String?
     @Published private(set) var isEffectivelyPaused = false
-    /// True while the current video is rendered by macOS itself as a native Aerial
-    /// (live on desktop *and* lock screen). Kumo's own desktop windows are hidden then.
+    /// True while the current video is also registered with macOS as a native Aerial, which the
+    /// system plays live on the lock screen. macOS freezes Aerials to a still on the desktop, so
+    /// Kumo keeps playing the video there itself.
     @Published private(set) var nativeActive = false
     @Published private(set) var preparingNative = false
     /// The user picked a different wallpaper in System Settings; Kumo stays out of the way
@@ -115,7 +116,7 @@ final class WallpaperEngine: ObservableObject {
             if syncSystem && defaults.bool(forKey: Settings.syncSystemWallpaper) { syncLockScreen() }
             return
         }
-        if NativeAerial.isActive && NativeAerial.activeWallpaperID == wp.id, NativeAerial.verify() != .lost {
+        if NativeAerial.isActive(for: wp), NativeAerial.verify() != .lost {
             setNative(true)
             return
         }
@@ -126,7 +127,7 @@ final class WallpaperEngine: ObservableObject {
                 try await NativeAerial.install(wp)
                 if self.current?.id == wp.id {
                     self.setNative(true)
-                    self.flash("Live on your desktop and lock screen")
+                    self.flash("Live on your lock screen too")
                 } else if let now = self.current {
                     self.applyLockScreen(now) // user switched while we were preparing
                 }
@@ -153,8 +154,9 @@ final class WallpaperEngine: ObservableObject {
         updatePause()
     }
 
-    /// Kumo's desktop windows are only on screen when Kumo itself is drawing the wallpaper.
-    private var windowsShouldShow: Bool { current != nil && !nativeActive && !steppedAside }
+    /// Kumo's desktop windows show whenever a wallpaper is set (unless the user picked something else
+    /// in System Settings).
+    private var windowsShouldShow: Bool { current != nil && !steppedAside }
 
     private func refreshWindowVisibility() {
         for window in windows.values {
@@ -264,7 +266,7 @@ final class WallpaperEngine: ObservableObject {
 
     func updatePause() {
         let defaults = UserDefaults.standard
-        let global = userPaused || screensAsleep || screenLocked || nativeActive || steppedAside
+        let global = userPaused || screensAsleep || screenLocked || steppedAside
             || (onBattery && defaults.bool(forKey: Settings.pauseOnBattery))
         let respectCover = defaults.bool(forKey: Settings.pauseWhenCovered)
         var anyPlaying = false
@@ -273,7 +275,7 @@ final class WallpaperEngine: ObservableObject {
             if window.state.paused != paused { window.state.paused = paused }
             if !paused { anyPlaying = true }
         }
-        isEffectivelyPaused = !anyPlaying && !nativeActive
+        isEffectivelyPaused = !anyPlaying
     }
 
     private func observeSystem() {

@@ -71,6 +71,13 @@ enum NativeAerial {
     static var isActive: Bool { UserDefaults.standard.string(forKey: activeAssetKey) != nil }
     static var activeWallpaperID: String? { UserDefaults.standard.string(forKey: activeSourceKey) }
 
+    /// True if `wp` is the active Aerial and was prepared by the current pipeline.
+    static func isActive(for wp: Wallpaper) -> Bool {
+        guard let active = UserDefaults.standard.string(forKey: activeAssetKey),
+              activeWallpaperID == wp.id else { return false }
+        return UserDefaults.standard.string(forKey: "nativeAerialAsset.v2.\(wp.id)") == active
+    }
+
     /// Whether this wallpaper can be shown natively (needs a real video).
     static func canInstall(_ wp: Wallpaper) -> Bool {
         if case .video = wp.source { return true }
@@ -85,11 +92,13 @@ enum NativeAerial {
         backupOnce()
 
         let fm = FileManager.default
+        removeLegacyAssets()
         try? fm.createDirectory(at: videosDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: thumbsDir, withIntermediateDirectories: true)
 
         // Reuse an already-prepared asset for this wallpaper if it's still on disk.
-        let cacheKey = "nativeAerialAsset.\(wp.id)"
+        // v2: clips are rotated to start on a sharp frame (see `transcode`).
+        let cacheKey = "nativeAerialAsset.v2.\(wp.id)"
         var assetID = UserDefaults.standard.string(forKey: cacheKey)
         if let id = assetID, !fm.fileExists(atPath: videoURL(id).path) { assetID = nil }
         if assetID == nil {
@@ -103,7 +112,12 @@ enum NativeAerial {
 
         guard registerAsset(id, title: wp.name) else { throw Failure.manifest }
         guard writeStore(assetID: id) else { throw Failure.store }
+        let previous = UserDefaults.standard.string(forKey: activeAssetKey)
         UserDefaults.standard.set(id, forKey: activeAssetKey)
+        if let previous, previous != id, !isCached(previous) {
+            try? FileManager.default.removeItem(at: videoURL(previous))
+            try? FileManager.default.removeItem(at: thumbURL(previous))
+        }
         UserDefaults.standard.set(wp.id, forKey: activeSourceKey)
         pruneUnusedAssets(keeping: id)
         restartAgent()
@@ -191,13 +205,22 @@ enum NativeAerial {
         guard let out = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw Failure.transcode("composition failed")
         }
-        try out.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: .zero)
+        // macOS shows the clip's *first frame* as the still on the desktop and after unlocking,
+        // and first frames are often fade-ins or the most compressed frame. Rotate the loop to
+        // start a moment in: [lead, end] then [0, lead]. The loop point stays the same, so it's
+        // still seamless.
+        let lead = CMTimeMinimum(CMTime(seconds: 1, preferredTimescale: 600),
+                                 CMTimeMultiplyByRatio(duration, multiplier: 1, divisor: 4))
+        if lead > .zero && duration > lead {
+            try out.insertTimeRange(CMTimeRange(start: lead, end: duration), of: track, at: .zero)
+            try out.insertTimeRange(CMTimeRange(start: .zero, duration: lead), of: track, at: duration - lead)
+        } else {
+            try out.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: .zero)
+        }
         out.preferredTransform = transform
 
-        let codecs = try await track.load(.formatDescriptions).map { CMFormatDescriptionGetMediaSubType($0) }
-        let alreadyHEVC = codecs.contains(kCMVideoCodecType_HEVC)
-        let preset = alreadyHEVC ? AVAssetExportPresetPassthrough : AVAssetExportPresetHEVCHighestQuality
-        guard let session = AVAssetExportSession(asset: composition, presetName: preset) else {
+        // Always re-encode: passthrough can only cut on keyframes, which would break the rotation.
+        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHEVCHighestQuality) else {
             throw Failure.transcode("export session unavailable")
         }
         try? FileManager.default.removeItem(at: dest)
@@ -367,6 +390,25 @@ enum NativeAerial {
             !(($0["categories"] as? [String])?.contains(categoryID) ?? false)
         }
         _ = saveManifest(root)
+    }
+
+    private static func isCached(_ id: String) -> Bool {
+        UserDefaults.standard.dictionaryRepresentation()
+            .contains { $0.key.hasPrefix("nativeAerialAsset.v2.") && ($0.value as? String) == id }
+    }
+
+    /// Drops videos prepared by Kumo 1.0 (they started on the raw first frame).
+    private static func removeLegacyAssets() {
+        let defaults = UserDefaults.standard
+        let active = defaults.string(forKey: activeAssetKey)
+        for (key, value) in defaults.dictionaryRepresentation()
+        where key.hasPrefix("nativeAerialAsset.") && !key.hasPrefix("nativeAerialAsset.v2.") {
+            if let id = value as? String, id != active {
+                try? FileManager.default.removeItem(at: videoURL(id))
+                try? FileManager.default.removeItem(at: thumbURL(id))
+            }
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Deletes prepared videos for wallpapers that are no longer active, keeping a small cache.
