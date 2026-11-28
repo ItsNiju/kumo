@@ -16,7 +16,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .photo: "Photo frame"
         case .weather: "Weather"
         case .nowPlaying: "Wallpaper controls"
-        case .music: "Music"
+        case .music: "Now Playing (any app)"
         case .worldClock: "World clock"
         case .countdown: "Countdown"
         case .note: "Sticky note"
@@ -60,7 +60,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .photo: CGSize(width: 230, height: 230)
         case .weather: CGSize(width: 230, height: 150)
         case .nowPlaying: CGSize(width: 320, height: 110)
-        case .music: CGSize(width: 320, height: 110)
+        case .music: CGSize(width: 340, height: 130)
         case .worldClock: CGSize(width: 320, height: 170)
         case .countdown: CGSize(width: 230, height: 150)
         case .note: CGSize(width: 230, height: 230)
@@ -185,7 +185,7 @@ final class WidgetManager: ObservableObject {
         SystemMonitor.shared.setRunning(shown(.system, .battery, .network, .storage))
         EventsStore.shared.setActive(shown(.calendar, .upNext))
         WeatherStore.shared.setRunning(shown(.weather))
-        if shown(.music) { MusicStore.shared.start() }
+        NowPlaying.shared.setRunning(shown(.music))
         RemindersStore.shared.setActive(shown(.reminders))
         PhotoStore.shared.setRunning(shown(.photo))
         applyFocus(animated: false)

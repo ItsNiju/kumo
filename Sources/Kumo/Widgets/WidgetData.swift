@@ -212,69 +212,6 @@ final class WeatherStore: ObservableObject {
     }
 }
 
-// MARK: - Music (Apple Music and Spotify)
-
-@MainActor
-final class MusicStore: ObservableObject {
-    static let shared = MusicStore()
-
-    struct Track: Equatable {
-        var title: String
-        var artist: String
-        var playing: Bool
-        var app: String // "Music" or "Spotify"
-    }
-
-    @Published private(set) var track: Track?
-    private var started = false
-
-    /// Both players broadcast track changes, so no permission is needed to show them.
-    func start() {
-        guard !started else { return }
-        started = true
-        let center = DistributedNotificationCenter.default()
-        for (name, app) in [("com.apple.Music.playerInfo", "Music"), ("com.spotify.client.PlaybackStateChanged", "Spotify")] {
-            center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { note in
-                let info = note.userInfo ?? [:]
-                let state = info["Player State"] as? String ?? ""
-                let title = info["Name"] as? String
-                let artist = info["Artist"] as? String ?? ""
-                Task { @MainActor in
-                    let store = MusicStore.shared
-                    if state == "Stopped" || title == nil {
-                        if store.track?.app == app { store.track = nil }
-                    } else {
-                        store.track = Track(title: title ?? "", artist: artist, playing: state == "Playing", app: app)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Controls go through AppleScript; macOS asks once for permission to control the player.
-    func send(_ command: String) {
-        let app = track?.app ?? "Music"
-        let source = "tell application \"\(app)\" to \(command)"
-        DispatchQueue.global(qos: .userInitiated).async {
-            var error: NSDictionary?
-            NSAppleScript(source: source)?.executeAndReturnError(&error)
-        }
-    }
-
-    func appIcon(_ app: String) -> NSImage? {
-        let id = app == "Spotify" ? "com.spotify.client" : "com.apple.Music"
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
-        return NSWorkspace.shared.icon(forFile: url.path)
-    }
-
-    func openPlayer() {
-        let id = track?.app == "Spotify" ? "com.spotify.client" : "com.apple.Music"
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            NSWorkspace.shared.openApplication(at: url, configuration: .init())
-        }
-    }
-}
-
 // MARK: - World clock cities
 
 enum WorldCities {

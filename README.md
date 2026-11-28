@@ -25,7 +25,7 @@
 
 - **Wallpaper browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
-- **Desktop widgets** in Liquid Glass, 15 of them: clock, calendar (with dots on busy days), Up Next with today's and tomorrow's events, reminders you can tick off, weather, wallpaper controls, music (Apple Music and Spotify), photo frame, world clock, countdown, sticky note, battery, CPU and memory, network speed and storage. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint, and have them fade back or hide while you work in an app.
+- **Desktop widgets** in Liquid Glass, 15 of them: clock, calendar (with dots on busy days), Up Next with today's and tomorrow's events, reminders you can tick off, weather, wallpaper controls, Now Playing for any app (Spotify, Apple Music, YouTube in your browser, podcasts and more), photo frame, world clock, countdown, sticky note, battery, CPU and memory, network speed and storage. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint, and have them fade back or hide while you work in an app.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
 - **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery or in Low Power Mode.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
@@ -96,6 +96,7 @@ Sources/Kumo/
   Widgets/           Desktop widgets (glass windows, clock, calendar, battery, system stats)
   UI/                Top bar and tabs, Home, Explore, Library, shared cards, Settings
 Resources/           Info.plist and the app icon
+Helpers/             Now Playing reader (KumoNowPlaying.m), loaded into /usr/bin/perl
 scripts/             release.sh, make_icon.swift
 ```
 
@@ -105,7 +106,7 @@ No accounts, analytics or tracking. Kumo only talks to `motionbgs.com` (browsing
 
 ## Credits
 
-Online wallpapers come from [MotionBGs](https://motionbgs.com). Their artwork belongs to its creators and is for personal use. Kumo is not affiliated with MotionBGs or Apple.
+The Now Playing widget reads macOS media info using the approach from [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter). Online wallpapers come from [MotionBGs](https://motionbgs.com). Their artwork belongs to its creators and is for personal use. Kumo is not affiliated with MotionBGs or Apple.
 
 ## License
 

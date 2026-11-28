@@ -34,8 +34,6 @@
     <string>Kumo shows your open reminders in the Reminders desktop widget and lets you tick them off.</string>
     <key>NSRemindersUsageDescription</key>
     <string>Kumo shows your open reminders in the Reminders desktop widget and lets you tick them off.</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>Kumo's Music widget uses this to play, pause and skip tracks in Music or Spotify.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Kumo Live Wallpapers</string>
 </dict>

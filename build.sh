@@ -18,6 +18,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 
+# Now Playing helper, loaded into /usr/bin/perl (see Helpers/KumoNowPlaying.m)
+clang -dynamiclib -O2 -fobjc-arc -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \
+  -framework Foundation Helpers/KumoNowPlaying.m -o "$APP/Contents/Resources/KumoNowPlaying.dylib"
+
 # App icon from Resources/AppIcon.png (1024x1024)
 ICONSET="build/AppIcon.iconset"
 rm -rf "$ICONSET" && mkdir -p "$ICONSET"

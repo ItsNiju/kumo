@@ -146,41 +146,92 @@ struct WeatherWidget: View {
     }
 }
 
-// MARK: - Music
+// MARK: - Now Playing (any app)
 
 struct MusicWidget: View {
     let s: CGFloat
-    @ObservedObject private var music = MusicStore.shared
+    @ObservedObject private var np = NowPlaying.shared
 
     var body: some View {
         HStack(spacing: 14 * s) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(Color.white.opacity(0.1))
-                if let track = music.track, let icon = music.appIcon(track.app) {
-                    Image(nsImage: icon).resizable().scaledToFit().padding(8 * s)
-                } else {
-                    Image(systemName: "music.note").font(.system(size: 26 * s)).opacity(0.6)
+            ZStack(alignment: .bottomTrailing) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(Color.white.opacity(0.1))
+                    if let art = np.artwork {
+                        Image(nsImage: art).resizable().scaledToFill()
+                    } else if let icon = np.appIcon {
+                        Image(nsImage: icon).resizable().scaledToFit().padding(10 * s)
+                    } else {
+                        Image(systemName: "music.note").font(.system(size: 26 * s)).opacity(0.6)
+                    }
+                }
+                .frame(width: 84 * s, height: 84 * s)
+                .clipShape(RoundedRectangle(cornerRadius: 14 * s, style: .continuous))
+
+                // Small badge of the app that's playing, over the artwork.
+                if np.artwork != nil, let icon = np.appIcon {
+                    Image(nsImage: icon).resizable().frame(width: 24 * s, height: 24 * s)
+                        .shadow(radius: 2)
+                        .offset(x: 5 * s, y: 5 * s)
                 }
             }
-            .frame(width: 74 * s, height: 74 * s)
-            .onTapGesture { music.openPlayer() }
+            .onTapGesture { np.openPlayer() }
+            .help(np.appName.map { "Open \($0)" } ?? "")
 
-            VStack(alignment: .leading, spacing: 8 * s) {
+            VStack(alignment: .leading, spacing: 7 * s) {
                 VStack(alignment: .leading, spacing: 1 * s) {
-                    Text(music.track?.title ?? "Not playing")
+                    Text(np.track?.title.isEmpty == false ? np.track!.title : (np.track == nil ? "Nothing playing" : (np.appName ?? "Playing")))
                         .font(.system(size: 15 * s, weight: .semibold)).lineLimit(1)
-                    Text(music.track.map { $0.artist.isEmpty ? $0.app : $0.artist } ?? "Play something in Music or Spotify")
+                    Text(subtitle)
                         .font(.system(size: 12 * s, weight: .medium)).opacity(0.6).lineLimit(1)
                 }
-                HStack(spacing: 18 * s) {
-                    control("backward.fill") { music.send("previous track") }
-                    control(music.track?.playing == true ? "pause.fill" : "play.fill") { music.send("playpause") }
-                    control("forward.fill") { music.send("next track") }
+                progress
+                HStack(spacing: 20 * s) {
+                    control("backward.fill") { np.send(.previous) }
+                    control(np.track?.playing == true ? "pause.fill" : "play.fill") { np.send(.togglePlayPause) }
+                    control("forward.fill") { np.send(.next) }
                 }
+                .disabled(np.track == nil)
             }
             Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private var subtitle: String {
+        guard let t = np.track else { return "Play something in any app" }
+        let parts = [t.artist, t.album].filter { !$0.isEmpty }
+        return parts.isEmpty ? (np.appName ?? "") : parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var progress: some View {
+        if let t = np.track, let duration = t.duration, duration > 0, t.elapsed != nil {
+            TimelineView(.periodic(from: .now, by: t.playing ? 1 : 60)) { context in
+                let pos = t.position(at: context.date) ?? 0
+                HStack(spacing: 6 * s) {
+                    Text(clock(pos))
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.18))
+                            Capsule().fill(Color.white.opacity(0.85))
+                                .frame(width: geo.size.width * min(1, pos / duration))
+                        }
+                    }
+                    .frame(height: 4 * s)
+                    Text(clock(duration))
+                }
+                .font(.system(size: 9.5 * s, weight: .semibold).monospacedDigit())
+                .opacity(0.7)
+            }
+        }
+    }
+
+    private func clock(_ t: Double) -> String {
+        let total = Int(t.rounded(.down))
+        return total >= 3600
+            ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+            : String(format: "%d:%02d", total / 60, total % 60)
     }
 
     private func control(_ icon: String, action: @escaping () -> Void) -> some View {
