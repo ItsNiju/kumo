@@ -1,0 +1,385 @@
+import AppKit
+import AVFoundation
+import SwiftUI
+
+/// Anything the UI can show: a wallpaper in the local library or one on motionbgs.com.
+enum ShowcaseItem: Identifiable, Hashable {
+    case local(Wallpaper)
+    case online(MBItem)
+
+    var id: String {
+        switch self {
+        case .local(let wp): wp.id
+        case .online(let mb): "mb.\(mb.id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .local(let wp): wp.name
+        case .online(let mb): mb.title
+        }
+    }
+
+    var meta: [String] {
+        switch self {
+        case .local(let wp):
+            if case .scene(let k) = wp.source { return [wp.category.title, "Live scene", k.subtitle] }
+            return [wp.category.title, wp.kindLabel] + (wp.sourceURL != nil ? ["MotionBGs"] : ["Imported"])
+        case .online(let mb):
+            return [mb.quality.isEmpty ? "HD" : mb.quality, "Live wallpaper", "motionbgs.com"]
+        }
+    }
+
+    var webURL: URL? {
+        switch self {
+        case .local(let wp): wp.sourceURL.flatMap(URL.init(string:))
+        case .online(let mb): mb.pageURL
+        }
+    }
+
+    @MainActor func localWallpaper(in library: Library) -> Wallpaper? {
+        switch self {
+        case .local(let wp): wp
+        case .online(let mb): library.wallpaper(fromSource: mb.pageURL.absoluteString)
+        }
+    }
+}
+
+// MARK: - Media
+
+struct ShowcaseMedia: View {
+    let item: ShowcaseItem
+    var playing: Bool
+    var hiRes = false
+    @EnvironmentObject private var library: Library
+
+    var body: some View {
+        ZStack {
+            Color.black
+            switch item {
+            case .local(let wp):
+                LocalMedia(wallpaper: wp, playing: playing)
+            case .online(let mb):
+                FillImage(url: hiRes ? mb.heroImageURL : mb.thumbnailURL)
+                if playing {
+                    let local = library.wallpaper(fromSource: mb.pageURL.absoluteString)?.fileURL
+                    LoopingVideoView(url: local ?? mb.previewURL).id(mb.id)
+                }
+            }
+        }
+        .clipped()
+    }
+}
+
+private struct LocalMedia: View {
+    let wallpaper: Wallpaper
+    let playing: Bool
+    @State private var thumb: NSImage?
+
+    var body: some View {
+        switch wallpaper.source {
+        case .scene(let kind):
+            SceneCanvas(kind: kind, paused: !playing, fps: 30)
+        default:
+            ZStack {
+                Color.clear.overlay {
+                    if let thumb { Image(nsImage: thumb).resizable().scaledToFill() }
+                }
+                .clipped()
+                if playing, case .video = wallpaper.source, let url = wallpaper.fileURL {
+                    LoopingVideoView(url: url)
+                }
+            }
+            .task(id: wallpaper.id) { thumb = await Thumbnailer.thumbnail(for: wallpaper) }
+        }
+    }
+}
+
+/// Muted, looping, aspect-filled video. Transparent until the first frame, so the still shows through.
+struct LoopingVideoView: NSViewRepresentable {
+    let url: URL
+
+    final class PlayerView: NSView {
+        let player = AVQueuePlayer()
+        var looper: AVPlayerLooper?
+        let playerLayer = AVPlayerLayer()
+
+        init(url: URL) {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer = CALayer()
+            playerLayer.player = player
+            playerLayer.videoGravity = .resizeAspectFill
+            layer?.addSublayer(playerLayer)
+            player.isMuted = true
+            player.preventsDisplaySleepDuringVideoPlayback = false
+            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+            player.play()
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            playerLayer.frame = bounds
+            CATransaction.commit()
+        }
+    }
+
+    func makeNSView(context: Context) -> PlayerView { PlayerView(url: url) }
+    func updateNSView(_ view: PlayerView, context: Context) {}
+    static func dismantleNSView(_ view: PlayerView, coordinator: ()) {
+        view.player.pause()
+        view.player.removeAllItems()
+    }
+}
+
+@MainActor
+enum Thumbnailer {
+    private static var cache: [String: NSImage] = [:]
+
+    static func thumbnail(for wp: Wallpaper) async -> NSImage? {
+        if let hit = cache[wp.id] { return hit }
+        guard let url = wp.fileURL else { return nil }
+        var image: NSImage?
+        switch wp.source {
+        case .video:
+            if let cg = await SystemWallpaper.videoFrame(url, maxSize: CGSize(width: 1600, height: 1600)) {
+                image = NSImage(cgImage: cg, size: .zero)
+            }
+        case .gif, .image:
+            if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                   kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceThumbnailMaxPixelSize: 1600,
+                   kCGImageSourceCreateThumbnailWithTransform: true,
+               ] as CFDictionary) {
+                image = NSImage(cgImage: cg, size: .zero)
+            }
+        case .scene:
+            break
+        }
+        if let image { cache[wp.id] = image }
+        return image
+    }
+}
+
+// MARK: - Favorites
+
+@MainActor
+final class Favorites: ObservableObject {
+    static let shared = Favorites()
+
+    @Published private(set) var ids: Set<String>
+    @Published private(set) var online: [MBItem]
+
+    private init() {
+        ids = Set(UserDefaults.standard.stringArray(forKey: "favorites") ?? [])
+        online = (UserDefaults.standard.data(forKey: "favoriteOnline"))
+            .flatMap { try? JSONDecoder().decode([MBItem].self, from: $0) } ?? []
+    }
+
+    func contains(_ item: ShowcaseItem) -> Bool { ids.contains(item.id) }
+
+    func toggle(_ item: ShowcaseItem) {
+        if ids.contains(item.id) {
+            ids.remove(item.id)
+            if case .online(let mb) = item { online.removeAll { $0.id == mb.id } }
+        } else {
+            ids.insert(item.id)
+            if case .online(let mb) = item { online.insert(mb, at: 0) }
+        }
+        UserDefaults.standard.set(Array(ids), forKey: "favorites")
+        UserDefaults.standard.set(try? JSONEncoder().encode(online), forKey: "favoriteOnline")
+    }
+}
+
+struct HeartButton: View {
+    let item: ShowcaseItem
+    var size: CGFloat = 34
+    @ObservedObject private var favorites = Favorites.shared
+
+    var body: some View {
+        let on = favorites.contains(item)
+        Button { withAnimation(.spring(duration: 0.3)) { favorites.toggle(item) } } label: {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .font(.system(size: size * 0.5, weight: .semibold))
+                .foregroundStyle(on ? Color(hex: 0xff4d6d) : .white)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+                .scaleEffect(on ? 1.08 : 1)
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Remove from favorites" : "Add to favorites")
+    }
+}
+
+// MARK: - Primary action (Set / Download & Set / progress)
+
+struct PrimaryActionButton: View {
+    let item: ShowcaseItem
+    var category: Category = .custom
+    var large = false
+    @EnvironmentObject private var engine: WallpaperEngine
+    @EnvironmentObject private var library: Library
+    @ObservedObject private var store = MotionBGsStore.shared
+
+    var body: some View {
+        if case .online(let mb) = item, let p = store.progress[mb.id] {
+            HStack(spacing: 12) {
+                ProgressView(value: p)
+                    .progressViewStyle(.linear)
+                    .tint(.white)
+                    .frame(width: large ? 150 : 110)
+                Text("\(Int(p * 100))%").font(.system(size: large ? 15 : 13, weight: .semibold).monospacedDigit())
+                Button { store.cancel(mb) } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain)
+                    .help("Cancel download")
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, large ? 24 : 14).padding(.vertical, large ? 15 : 9)
+            .background(Capsule().fill(.ultraThinMaterial))
+            .overlay(Capsule().strokeBorder(Theme.stroke))
+        } else {
+            let local = item.localWallpaper(in: library)
+            let isCurrent = local != nil && engine.current?.id == local?.id
+            Button {
+                if let local { engine.apply(local) } else if case .online(let mb) = item {
+                    store.download(mb, applyWhenDone: true, category: category)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isCurrent ? "checkmark" : (local == nil ? "arrow.down" : "sparkles"))
+                    Text(isCurrent ? "Current Wallpaper" : (local == nil ? "Download & Set" : "Set as Wallpaper"))
+                }
+                .font(.system(size: large ? 16 : 13, weight: .semibold))
+                .foregroundStyle(isCurrent ? Color.white : Color.black)
+                .padding(.horizontal, large ? 26 : 14).padding(.vertical, large ? 15 : 9)
+                .background(Capsule().fill(isCurrent ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.white)))
+                .overlay(Capsule().strokeBorder(isCurrent ? Theme.stroke : .clear))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - Card
+
+struct ShowcaseCard: View {
+    let item: ShowcaseItem
+    var badge: String? = nil
+    var category: Category = .custom
+    var showsTitle = false
+    @EnvironmentObject private var engine: WallpaperEngine
+    @EnvironmentObject private var library: Library
+    @ObservedObject private var favorites = Favorites.shared
+    @ObservedObject private var store = MotionBGsStore.shared
+    @State private var hovering = false
+
+    var body: some View {
+        let local = item.localWallpaper(in: library)
+        let isCurrent = local != nil && engine.current?.id == local?.id
+        let downloading: Bool = { if case .online(let mb) = item { return store.progress[mb.id] != nil }; return false }()
+
+        VStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .bottomLeading) {
+                ShowcaseMedia(item: item, playing: hovering)
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+                    .opacity(hovering || downloading ? 1 : 0)
+                if hovering || downloading {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !showsTitle {
+                            Text(item.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                        }
+                        PrimaryActionButton(item: item, category: category)
+                    }
+                    .padding(14)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(isCurrent ? Color.white : Theme.stroke, lineWidth: isCurrent ? 3 : 1)
+            }
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 6) {
+                    if let badge { Badge(text: badge) }
+                    if isCurrent { Badge(text: "LIVE", color: Color(hex: 0x16a34a)) }
+                    else if local != nil, case .online = item { Badge(text: "SAVED", color: .white.opacity(0.25)) }
+                }
+                .padding(12)
+            }
+            .overlay(alignment: .topTrailing) {
+                if hovering || favorites.contains(item) {
+                    HeartButton(item: item)
+                        .background(Circle().fill(.black.opacity(0.35)))
+                        .padding(10)
+                }
+            }
+            .shadow(color: .black.opacity(hovering ? 0.5 : 0.25), radius: hovering ? 20 : 8, y: hovering ? 10 : 4)
+            .scaleEffect(hovering ? 1.025 : 1)
+
+            if showsTitle {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    Text(item.meta.prefix(2).joined(separator: " · "))
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                }
+                .padding(.horizontal, 4)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hovering = h } }
+        .onTapGesture(count: 2) {
+            if let local { engine.apply(local) } else if case .online(let mb) = item {
+                store.download(mb, applyWhenDone: true, category: category)
+            }
+        }
+        .contextMenu { ShowcaseContextMenu(item: item, category: category) }
+    }
+}
+
+struct ShowcaseContextMenu: View {
+    let item: ShowcaseItem
+    var category: Category
+    @EnvironmentObject private var engine: WallpaperEngine
+    @EnvironmentObject private var library: Library
+    @ObservedObject private var favorites = Favorites.shared
+
+    var body: some View {
+        let local = item.localWallpaper(in: library)
+        if let local {
+            Button("Set as Wallpaper") { engine.apply(local) }
+        }
+        if case .online(let mb) = item, local == nil {
+            Button("Download 4K & Set") { MotionBGsStore.shared.download(mb, quality: .uhd, category: category) }
+            Button("Download HD & Set") { MotionBGsStore.shared.download(mb, quality: .hd, category: category) }
+            Button("Download 4K Only") { MotionBGsStore.shared.download(mb, quality: .uhd, applyWhenDone: false, category: category) }
+        }
+        Button(favorites.contains(item) ? "Remove from Favorites" : "Add to Favorites") { favorites.toggle(item) }
+        if let url = item.webURL {
+            Button("Open on motionbgs.com") { NSWorkspace.shared.open(url) }
+        }
+        if let local, local.isCustom {
+            Divider()
+            Menu("Category") {
+                ForEach(Category.allCases) { c in
+                    Button(c.title) { library.setCategory(c, for: local) }
+                }
+            }
+            if let url = local.fileURL {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            }
+            Button("Delete from Library", role: .destructive) {
+                library.remove(local)
+                engine.handleRemoved(local)
+            }
+        }
+    }
+}
