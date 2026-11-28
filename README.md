@@ -5,7 +5,7 @@
 <h1 align="center">Kumo</h1>
 
 <p align="center">
-  <b>Live wallpapers for macOS.</b> Anime, aesthetic and game themes, 10,000+ wallpapers from MotionBGs,<br>
+  <b>Live wallpapers for macOS.</b> 10,000+ anime, aesthetic and game wallpapers from MotionBGs,<br>
   and a <b>live lock screen</b> on macOS 26 and later. Native Swift, tiny on battery.
 </p>
 
@@ -18,19 +18,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/scenes.jpg" alt="Kumo's built-in live scenes" width="900">
+  <img src="docs/home.jpg" alt="Kumo's Home screen" width="900">
 </p>
 
 ## Features
 
-- **9 built-in live scenes**, drawn in real time at any resolution with no video files:
-  - Anime: Sakura Twilight, Neon Rain, Starry Wish
-  - Aesthetic: Vapor Sunset, Aurora, Pastel Dream
-  - Games: Pixel Quest, Hyperdrive, Code Rain
 - **MotionBGs browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are handed to macOS as a native Aerial, so the system itself plays them on your desktop and lock screen, even when Kumo is closed.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
-- **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery. 24, 30 or 60 fps.
+- **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
 - Favorites, shuffle, auto-rotate (every 15 minutes to 3 hours), launch at login and a menu bar menu.
 - **Automatic updates** from GitHub Releases.
@@ -55,7 +51,7 @@ macOS doesn't let apps draw on the lock screen. From macOS 26 on, the lock scree
 2. It is added to an Aerial catalog under a **Kumo** category. On macOS 27 Kumo writes its own catalog (Apple's list plus the Kumo entry) and points the system at it with the `com.apple.wallpaper.aerial` preferences `AerialManifestLocalPathOverride` and `AerialManifestForceLocal`.
 3. The system wallpaper is set to that Aerial and the wallpaper service is restarted.
 
-Everything is reversible. Your original settings are backed up to `~/Library/Application Support/Kumo/Backups`, and picking a scene, turning off **Live Lock Screen** in Settings, or clicking **Restore Original Wallpaper** removes every change. If you pick another wallpaper in System Settings, Kumo steps aside instead of switching it back. Scenes and still images put a high-resolution still on the lock screen instead.
+Everything is reversible. Your original settings are backed up to `~/Library/Application Support/Kumo/Backups`, and picking a GIF or image, deleting the wallpaper, turning off **Live Lock Screen** in Settings, or clicking **Restore Original Wallpaper** removes every change. If you pick another wallpaper in System Settings, Kumo steps aside instead of switching it back. GIFs and still images put a high-resolution still on the lock screen instead.
 
 No admin password, private frameworks or system file edits are involved. Only files in your own user Library.
 
@@ -89,7 +85,6 @@ This bumps `VERSION`, builds, zips `Kumo.app`, writes the SHA-256 checksum, tags
 ```
 Sources/Kumo/
   KumoApp.swift      App entry, menu bar menu
-  Scenes/            Built-in live scenes (pure functions of time, drawn with SwiftUI Canvas)
   Engine/            Desktop windows and pausing (WallpaperEngine), library and imports,
                      video/GIF playback, lock screen still (SystemWallpaper),
                      live lock screen (NativeAerial), auto-updater (Updater)
@@ -98,8 +93,6 @@ Sources/Kumo/
 Resources/           Info.plist and the app icon
 scripts/             release.sh, make_icon.swift
 ```
-
-To add a scene, add a case to `SceneKind` and write a `static func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double)`. Run `Kumo --render-previews <dir>` to export a PNG of every scene.
 
 ## Privacy
 

@@ -11,7 +11,6 @@ final class PlaybackState: ObservableObject {
 }
 
 enum Settings {
-    static let fps = "fps"
     static let speed = "speed"
     static let videoFill = "videoFill"
     static let syncSystemWallpaper = "syncSystemWallpaper"
@@ -23,7 +22,6 @@ enum Settings {
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
-            fps: 30,
             speed: 1.0,
             videoFill: true,
             syncSystemWallpaper: true,
@@ -39,10 +37,6 @@ enum Settings {
 enum WallpaperViewFactory {
     static func make(_ wp: Wallpaper, state: PlaybackState) -> NSView {
         switch wp.source {
-        case .scene(let kind):
-            let view = NSHostingView(rootView: DesktopSceneView(kind: kind, state: state))
-            view.sizingOptions = []
-            return view
         case .video:
             return VideoWallpaperView(url: wp.fileURL!, state: state)
         case .gif:
@@ -50,18 +44,6 @@ enum WallpaperViewFactory {
         case .image:
             return ImageWallpaperView(url: wp.fileURL!)
         }
-    }
-}
-
-struct DesktopSceneView: View {
-    let kind: SceneKind
-    @ObservedObject var state: PlaybackState
-    @AppStorage(Settings.fps) private var fps = 30
-    @AppStorage(Settings.speed) private var speed = 1.0
-
-    var body: some View {
-        SceneCanvas(kind: kind, paused: state.paused, fps: Double(fps), speed: speed)
-            .ignoresSafeArea()
     }
 }
 

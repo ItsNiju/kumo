@@ -26,7 +26,6 @@ enum Category: String, Codable, CaseIterable, Identifiable {
 }
 
 enum WallpaperSource: Codable, Hashable {
-    case scene(SceneKind)
     /// File names relative to the library's media folder.
     case video(String)
     case gif(String)
@@ -41,14 +40,10 @@ struct Wallpaper: Identifiable, Codable, Hashable {
     /// Web page the file was downloaded from (e.g. motionbgs.com), if any.
     var sourceURL: String? = nil
 
-    var isCustom: Bool {
-        if case .scene = source { return false }
-        return true
-    }
+    var isCustom: Bool { true }
 
     var kindLabel: String {
         switch source {
-        case .scene: "Live scene"
         case .video: "Video"
         case .gif: "GIF"
         case .image: "Still"
@@ -57,7 +52,6 @@ struct Wallpaper: Identifiable, Codable, Hashable {
 
     var fileURL: URL? {
         switch source {
-        case .scene: nil
         case .video(let f), .gif(let f), .image(let f): Library.mediaDir.appendingPathComponent(f)
         }
     }
@@ -84,11 +78,7 @@ final class Library: ObservableObject {
 
     @Published private(set) var custom: [Wallpaper] = []
 
-    let builtins: [Wallpaper] = SceneKind.allCases.map {
-        Wallpaper(id: "scene.\($0.rawValue)", name: $0.title, category: $0.category, source: .scene($0))
-    }
-
-    var all: [Wallpaper] { builtins + custom }
+    var all: [Wallpaper] { custom }
 
     private init() { load() }
 

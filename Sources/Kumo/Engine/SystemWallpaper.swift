@@ -70,8 +70,6 @@ enum SystemWallpaper {
         switch wp.source {
         case .image:
             return wp.fileURL // use the original file directly
-        case .scene(let kind):
-            image = render(kind, size: screen.frame.size, scale: screen.backingScaleFactor)
         case .gif:
             image = wp.fileURL.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }
                 .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
@@ -87,14 +85,6 @@ enum SystemWallpaper {
         }
         let url = stillsDir.appendingPathComponent("\(id)-\(Int(Date().timeIntervalSince1970)).jpg")
         return writeJPEG(image, to: url) ? url : nil
-    }
-
-    static func render(_ kind: SceneKind, size: CGSize, scale: CGFloat) -> CGImage? {
-        let view = Canvas { ctx, s in kind.draw(&ctx, size: s, t: kind.stillTime) }
-            .frame(width: size.width, height: size.height)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = scale
-        return renderer.cgImage
     }
 
     static func videoFrame(_ url: URL, maxSize: CGSize = CGSize(width: 6144, height: 6144)) async -> CGImage? {

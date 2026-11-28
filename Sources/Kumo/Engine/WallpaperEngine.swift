@@ -67,8 +67,11 @@ final class WallpaperEngine: ObservableObject {
         rebuildWindows()
 
         let saved = UserDefaults.standard.string(forKey: Settings.currentID)
-        let library = Library.shared
-        apply(library.all.first { $0.id == saved } ?? library.builtins[0], syncSystem: saved == nil)
+        if let wp = Library.shared.all.first(where: { $0.id == saved }) {
+            apply(wp, syncSystem: false)
+        } else {
+            refreshWindowVisibility() // nothing picked yet: stay out of the way
+        }
 
         onBattery = Self.isOnBattery()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
@@ -92,6 +95,7 @@ final class WallpaperEngine: ObservableObject {
         steppedAside = false
         UserDefaults.standard.set(wp.id, forKey: Settings.currentID)
         for window in windows.values { window.show(wp) }
+        refreshWindowVisibility()
         updatePause()
         applyLockScreen(wp, syncSystem: syncSystem)
     }
@@ -138,17 +142,24 @@ final class WallpaperEngine: ObservableObject {
     func stepAside() {
         nativeActive = false
         steppedAside = true
-        windows.values.forEach { $0.orderOut(nil) }
+        refreshWindowVisibility()
         updatePause()
         flash("Wallpaper changed in System Settings, so Kumo stepped aside")
     }
 
     private func setNative(_ on: Bool) {
         nativeActive = on
-        for window in windows.values {
-            if on { window.orderOut(nil) } else { window.orderFront(nil) }
-        }
+        refreshWindowVisibility()
         updatePause()
+    }
+
+    /// Kumo's desktop windows are only on screen when Kumo itself is drawing the wallpaper.
+    private var windowsShouldShow: Bool { current != nil && !nativeActive && !steppedAside }
+
+    private func refreshWindowVisibility() {
+        for window in windows.values {
+            if windowsShouldShow { window.orderFront(nil) } else { window.orderOut(nil) }
+        }
     }
 
     /// Re-creates the content views (e.g. after changing video fill or speed).
@@ -184,8 +195,18 @@ final class WallpaperEngine: ObservableObject {
         flash(SystemWallpaper.restoreOriginals())
     }
 
+    /// The current wallpaper was deleted: give the desktop back to macOS.
     func handleRemoved(_ wp: Wallpaper) {
-        if current?.id == wp.id { apply(Library.shared.builtins[0]) }
+        guard current?.id == wp.id else { return }
+        nativeTask?.cancel()
+        current = nil
+        UserDefaults.standard.removeObject(forKey: Settings.currentID)
+        windows.values.forEach { $0.contentView = nil }
+        if NativeAerial.isActive { NativeAerial.deactivate() }
+        nativeActive = false
+        refreshWindowVisibility()
+        updatePause()
+        flash(SystemWallpaper.restoreOriginals())
     }
 
     private func flash(_ msg: String) {
@@ -234,7 +255,7 @@ final class WallpaperEngine: ObservableObject {
             }
             windows[id] = window
             if let current { window.show(current) }
-            if !nativeActive && !steppedAside { window.orderFront(nil) }
+            if windowsShouldShow { window.orderFront(nil) }
         }
         updatePause()
     }
@@ -266,7 +287,7 @@ final class WallpaperEngine: ObservableObject {
         ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 let engine = WallpaperEngine.shared
-                if !engine.nativeActive && !engine.steppedAside { engine.windows.values.forEach { $0.orderFront(nil) } }
+                engine.refreshWindowVisibility()
             }
         }
         let dnc = DistributedNotificationCenter.default()

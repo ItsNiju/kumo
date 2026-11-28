@@ -58,23 +58,22 @@ final class HomeStore: ObservableObject {
 struct HomeView: View {
     let seeAll: (MBTopic) -> Void
     @ObservedObject private var home = HomeStore.shared
-    @EnvironmentObject private var library: Library
     @State private var featuredIndex = 0
     @State private var heroHovered = false
 
     private var heroItems: [ShowcaseItem] {
-        home.featured.isEmpty ? library.builtins.map(ShowcaseItem.local) : home.featured.map(ShowcaseItem.online)
+        home.featured.map(ShowcaseItem.online)
     }
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
                 VStack(alignment: .leading, spacing: 48) {
-                    hero(width: geo.size.width, height: max(600, geo.size.height * 0.9))
-
-                    Carousel(title: "Kumo Originals",
-                             subtitle: "Hand-built live scenes, rendered in real time. Tiny on battery, sharp at any size",
-                             items: library.builtins.map(ShowcaseItem.local))
+                    if heroItems.isEmpty {
+                        Color.clear.frame(height: 110) // room for the top bar while loading or offline
+                    } else {
+                        hero(width: geo.size.width, height: max(600, geo.size.height * 0.9))
+                    }
 
                     if home.loading && home.sections.isEmpty {
                         HStack { Spacer(); ProgressView(); Spacer() }

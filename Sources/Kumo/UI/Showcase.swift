@@ -24,7 +24,6 @@ enum ShowcaseItem: Identifiable, Hashable {
     var meta: [String] {
         switch self {
         case .local(let wp):
-            if case .scene(let k) = wp.source { return [wp.category.title, "Live scene", k.subtitle] }
             return [wp.category.title, wp.kindLabel] + (wp.sourceURL != nil ? ["MotionBGs"] : ["Imported"])
         case .online(let mb):
             return [mb.quality.isEmpty ? "HD" : mb.quality, "Live wallpaper", "motionbgs.com"]
@@ -79,8 +78,6 @@ private struct LocalMedia: View {
 
     var body: some View {
         switch wallpaper.source {
-        case .scene(let kind):
-            SceneCanvas(kind: kind, paused: !playing, fps: 30)
         default:
             ZStack {
                 Color.clear.overlay {
@@ -159,8 +156,6 @@ enum Thumbnailer {
                ] as CFDictionary) {
                 image = NSImage(cgImage: cg, size: .zero)
             }
-        case .scene:
-            break
         }
         if let image { cache[wp.id] = image }
         return image

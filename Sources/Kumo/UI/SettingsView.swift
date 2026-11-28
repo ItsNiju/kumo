@@ -4,7 +4,6 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var engine: WallpaperEngine
 
-    @AppStorage(Settings.fps) private var fps = 30
     @AppStorage(Settings.speed) private var speed = 1.0
     @AppStorage(Settings.videoFill) private var videoFill = true
     @AppStorage(Settings.syncSystemWallpaper) private var syncSystem = true
@@ -19,12 +18,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Playback") {
-                Picker("Frame rate", selection: $fps) {
-                    Text("24 fps (lightest)").tag(24)
-                    Text("30 fps").tag(30)
-                    Text("60 fps (smoothest)").tag(60)
-                }
-                LabeledContent("Animation speed") {
+                LabeledContent("Playback speed") {
                     HStack {
                         Slider(value: $speed, in: 0.25...2, step: 0.25)
                             .frame(maxWidth: 220)
@@ -70,7 +64,7 @@ struct SettingsView: View {
             } header: {
                 Text("Lock Screen")
             } footer: {
-                Text("For live scenes and still images, Kumo sets a high-resolution still of the current wallpaper as your system picture. It shows on the lock screen, the login window, in Mission Control and whenever Kumo isn't running.")
+                Text("For GIFs and still images (and videos when Live Lock Screen is off), Kumo sets a high-resolution still of the current wallpaper as your system picture. It shows on the lock screen, the login window, in Mission Control and whenever Kumo isn't running.")
             }
 
             Section("Rotation") {
@@ -114,9 +108,9 @@ struct SettingsView: View {
         }
     }
 
-    /// Scenes pick up speed changes live; videos and GIFs need their player rebuilt.
+    /// Videos and GIFs need their player rebuilt to pick up a new speed.
     private func reloadIfMedia() {
-        if engine.current?.isCustom == true { engine.reloadContent() }
+        engine.reloadContent()
     }
 }
 
