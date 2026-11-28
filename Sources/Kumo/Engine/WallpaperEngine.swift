@@ -6,6 +6,9 @@ import IOKit.ps
 final class DesktopWindow: NSWindow {
     let state = PlaybackState()
     var occluded = false
+    /// The display allowed to play sound (the one with the menu bar).
+    var isPrimary = false
+    private let dimLayer = CALayer()
 
     init(screen: NSScreen) {
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -24,10 +27,28 @@ final class DesktopWindow: NSWindow {
     override var canBecomeMain: Bool { false }
 
     func show(_ wp: Wallpaper) {
-        let view = WallpaperViewFactory.make(wp, state: state)
-        view.frame = NSRect(origin: .zero, size: frame.size)
+        let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        container.wantsLayer = true
+        let view = WallpaperViewFactory.make(wp, state: state, primary: isPrimary)
+        view.frame = container.bounds
         view.autoresizingMask = [.width, .height]
-        contentView = view
+        container.addSubview(view)
+        // Dimming sits above the wallpaper so desktop icons and widgets stay readable.
+        dimLayer.backgroundColor = NSColor.black.cgColor
+        dimLayer.frame = container.bounds
+        dimLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        dimLayer.zPosition = 10
+        container.layer?.addSublayer(dimLayer)
+        contentView = container
+        applyLiveSettings()
+    }
+
+    func applyLiveSettings() {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.25)
+        dimLayer.opacity = Float(UserDefaults.standard.double(forKey: Settings.dim))
+        CATransaction.commit()
+        (contentView?.subviews.first as? LiveAdjustable)?.applyLiveSettings()
     }
 }
 
@@ -53,6 +74,7 @@ final class WallpaperEngine: ObservableObject {
     private var screensAsleep = false
     private var screenLocked = false
     private var onBattery = false
+    private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     private var rotateTimer: Timer?
     private var batteryTimer: Timer?
     private var started = false
@@ -197,6 +219,13 @@ final class WallpaperEngine: ObservableObject {
         flash(SystemWallpaper.restoreOriginals())
     }
 
+    /// Used by "Delete all downloads".
+    func removeAllWallpapers() {
+        if let current { handleRemoved(current) }
+        Library.shared.removeAll()
+        NativeAerial.clearPreparedCopies()
+    }
+
     /// The current wallpaper was deleted: give the desktop back to macOS.
     func handleRemoved(_ wp: Wallpaper) {
         guard current?.id == wp.id else { return }
@@ -227,14 +256,35 @@ final class WallpaperEngine: ObservableObject {
         let minutes = UserDefaults.standard.integer(forKey: Settings.rotateMinutes)
         guard minutes > 0 else { return }
         rotateTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: true) { _ in
-            Task { @MainActor in WallpaperEngine.shared.shuffle() }
+            Task { @MainActor in WallpaperEngine.shared.rotate() }
         }
+    }
+
+    /// Auto-rotation, optionally limited to favorites.
+    func rotate() {
+        let source = RotateSource(rawValue: UserDefaults.standard.string(forKey: Settings.rotateSource) ?? "") ?? .all
+        var pool = Library.shared.all.filter { $0.id != current?.id }
+        if source == .favorites {
+            pool = pool.filter { Favorites.shared.contains(.local($0)) }
+        }
+        if let next = pool.randomElement() { apply(next) }
     }
 
     // MARK: Windows
 
+    /// Scaling, dimming and sound apply instantly without restarting playback.
+    func applyLiveSettings() {
+        windows.values.forEach { $0.applyLiveSettings() }
+    }
+
+    /// Re-reads the "which displays" setting.
+    func refreshDisplays() { rebuildWindows() }
+
     private func rebuildWindows() {
-        let screens = NSScreen.screens
+        let all = NSScreen.screens
+        let mode = DisplayMode(rawValue: UserDefaults.standard.string(forKey: Settings.displays) ?? "") ?? .all
+        let screens = mode == .main ? Array(all.prefix(1)) : all
+        let primaryID = all.first.map(SystemWallpaper.displayID)
         let ids = Set(screens.map(SystemWallpaper.displayID))
         for (id, window) in windows where !ids.contains(id) {
             window.orderOut(nil)
@@ -245,9 +295,14 @@ final class WallpaperEngine: ObservableObject {
             let id = SystemWallpaper.displayID(screen)
             if let window = windows[id] {
                 window.setFrame(screen.frame, display: true)
+                if window.isPrimary != (id == primaryID) {
+                    window.isPrimary = id == primaryID
+                    if let current { window.show(current) }
+                }
                 continue
             }
             let window = DesktopWindow(screen: screen)
+            window.isPrimary = id == primaryID
             NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { note in
                 Task { @MainActor in
                     guard let w = note.object as? DesktopWindow else { return }
@@ -267,6 +322,7 @@ final class WallpaperEngine: ObservableObject {
     func updatePause() {
         let defaults = UserDefaults.standard
         let global = userPaused || screensAsleep || screenLocked || steppedAside
+            || (lowPowerMode && defaults.bool(forKey: Settings.pauseOnLowPower))
             || (onBattery && defaults.bool(forKey: Settings.pauseOnBattery))
         let respectCover = defaults.bool(forKey: Settings.pauseWhenCovered)
         var anyPlaying = false
@@ -280,6 +336,13 @@ final class WallpaperEngine: ObservableObject {
 
     private func observeSystem() {
         let ws = NSWorkspace.shared.notificationCenter
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                let engine = WallpaperEngine.shared
+                engine.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+                engine.updatePause()
+            }
+        }
         ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in WallpaperEngine.shared.screensAsleep = true; WallpaperEngine.shared.updatePause() }
         }

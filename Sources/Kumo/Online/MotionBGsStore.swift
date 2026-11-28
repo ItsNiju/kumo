@@ -160,7 +160,9 @@ final class MotionBGsStore: ObservableObject {
         do {
             let wp = try Library.shared.addDownloaded(file, name: item.title, category: category,
                                                       sourceURL: item.pageURL.absoluteString)
-            if apply { WallpaperEngine.shared.apply(wp) }
+            if apply && UserDefaults.standard.bool(forKey: Settings.autoSetAfterDownload) {
+                WallpaperEngine.shared.apply(wp)
+            }
         } catch {
             downloadError = "Couldn't save “\(item.title)”: \(error.localizedDescription)"
         }

@@ -174,6 +174,31 @@ enum NativeAerial {
         restartAgent()
     }
 
+    // MARK: Storage
+
+    private static var preparedIDs: [String] {
+        UserDefaults.standard.dictionaryRepresentation()
+            .filter { $0.key.hasPrefix("nativeAerialAsset.") }.compactMap { $0.value as? String }
+    }
+
+    /// Bytes used by lock screen copies Kumo prepared.
+    static var preparedSize: Int64 {
+        preparedIDs.reduce(0) { total, id in
+            total + Int64((try? videoURL(id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    /// Deletes prepared lock screen copies except the one in use. They're rebuilt when needed.
+    static func clearPreparedCopies() {
+        let active = UserDefaults.standard.string(forKey: activeAssetKey)
+        for (key, value) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix("nativeAerialAsset.") {
+            guard let id = value as? String, id != active else { continue }
+            try? FileManager.default.removeItem(at: videoURL(id))
+            try? FileManager.default.removeItem(at: thumbURL(id))
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
     // MARK: Files
 
     static func videoURL(_ id: String) -> URL { videosDir.appendingPathComponent("\(id).mov") }

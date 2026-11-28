@@ -149,6 +149,25 @@ final class Library: ObservableObject {
         save()
     }
 
+    /// Deletes every downloaded and imported wallpaper.
+    func removeAll() {
+        for wp in custom { if let url = wp.fileURL { try? FileManager.default.removeItem(at: url) } }
+        custom.removeAll()
+        save()
+    }
+
+    /// Bytes used by downloaded and imported files.
+    static var mediaSize: Int64 { folderSize(mediaDir) }
+
+    nonisolated static func folderSize(_ url: URL) -> Int64 {
+        guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in e {
+            total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return total
+    }
+
     func setCategory(_ category: Category, for wp: Wallpaper) {
         guard let i = custom.firstIndex(where: { $0.id == wp.id }) else { return }
         custom[i].category = category

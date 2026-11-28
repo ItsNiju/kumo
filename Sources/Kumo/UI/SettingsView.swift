@@ -1,70 +1,237 @@
 import ServiceManagement
 import SwiftUI
 
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general = "General"
+    case wallpaper = "Wallpaper"
+    case performance = "Performance"
+    case lockScreen = "Lock Screen"
+    case downloads = "Downloads & Storage"
+    case updates = "Updates"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .wallpaper: "photo.fill.on.rectangle.fill"
+        case .performance: "bolt.fill"
+        case .lockScreen: "lock.fill"
+        case .downloads: "arrow.down.circle.fill"
+        case .updates: "arrow.triangle.2.circlepath"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .general: .gray
+        case .wallpaper: Color(hex: 0x8b6cff)
+        case .performance: .orange
+        case .lockScreen: Color(hex: 0x2f7bff)
+        case .downloads: .green
+        case .updates: .pink
+        }
+    }
+}
+
+/// Two-column settings: a sidebar of panes and a grouped form for the selected one.
 struct SettingsView: View {
-    @EnvironmentObject private var engine: WallpaperEngine
+    var onDone: () -> Void = {}
+    @State private var pane: SettingsPane
 
-    @AppStorage(Settings.speed) private var speed = 1.0
-    @AppStorage(Settings.videoFill) private var videoFill = true
-    @AppStorage(Settings.syncSystemWallpaper) private var syncSystem = true
-    @AppStorage(Settings.pauseOnBattery) private var pauseOnBattery = false
-    @AppStorage(Settings.pauseWhenCovered) private var pauseWhenCovered = true
-    @AppStorage(Settings.rotateMinutes) private var rotateMinutes = 0
-    @AppStorage(Settings.nativeLockScreen) private var nativeLockScreen = true
+    init(initialPane: SettingsPane = .general, onDone: @escaping () -> Void = {}) {
+        _pane = State(initialValue: initialPane)
+        self.onDone = onDone
+    }
 
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Settings")
+                    .font(.system(size: 22, weight: .bold))
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
+                ForEach(SettingsPane.allCases) { p in
+                    SidebarRow(pane: p, selected: pane == p) {
+                        withAnimation(.easeOut(duration: 0.15)) { pane = p }
+                    }
+                }
+                Spacer()
+                Text("Kumo \(Updater.shared.currentVersion)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+            }
+            .padding(16)
+            .frame(width: 244)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Color.white.opacity(0.03))
+
+            Divider()
+
+            VStack(spacing: 0) {
+                HStack {
+                    Label(pane.rawValue, systemImage: pane.icon)
+                        .font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    Button("Done", action: onDone).keyboardShortcut(.defaultAction)
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 18)
+
+                Group {
+                    switch pane {
+                    case .general: GeneralPane()
+                    case .wallpaper: WallpaperPane()
+                    case .performance: PerformancePane()
+                    case .lockScreen: LockScreenPane()
+                    case .downloads: DownloadsPane()
+                    case .updates: UpdatesPane()
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .id(pane)
+                .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct SidebarRow: View {
+    let pane: SettingsPane
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: pane.icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(pane.tint))
+                Text(pane.rawValue).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                Spacer()
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? Color.white.opacity(0.12) : (hover ? Color.white.opacity(0.05) : .clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+}
+
+// MARK: - General
+
+private struct GeneralPane: View {
+    @AppStorage(Settings.showDockIcon) private var showDockIcon = false
+    @AppStorage(Settings.openWindowAtLaunch) private var openWindowAtLaunch = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
     var body: some View {
         Form {
-            Section("Playback") {
+            Section {
+                Toggle("Launch Kumo at login", isOn: $launchAtLogin)
+                if let loginError {
+                    Text(loginError).font(.caption).foregroundStyle(.red)
+                }
+                Toggle("Open the Kumo window at launch", isOn: $openWindowAtLaunch)
+            } header: {
+                Text("Startup")
+            } footer: {
+                Text("Turn off \"Open the Kumo window\" to start quietly in the menu bar, for example when launching at login.")
+            }
+
+            Section {
+                Toggle("Show Kumo in the Dock", isOn: $showDockIcon)
+            } header: {
+                Text("App")
+            } footer: {
+                Text("Kumo always has a menu bar icon. The Dock icon is optional.")
+            }
+
+            Section("Library") {
+                LabeledContent("Library folder") {
+                    Button("Show in Finder") { NSWorkspace.shared.open(Library.baseDir) }
+                }
+            }
+        }
+        .onChange(of: showDockIcon) { AppPresence.applyDockIcon() }
+        .onChange(of: launchAtLogin) { _, on in
+            do {
+                if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                loginError = nil
+            } catch {
+                loginError = "Couldn't change the login item: \(error.localizedDescription). Move Kumo to Applications and try again."
+                launchAtLogin = SMAppService.mainApp.status == .enabled
+            }
+        }
+    }
+}
+
+// MARK: - Wallpaper
+
+private struct WallpaperPane: View {
+    @EnvironmentObject private var engine: WallpaperEngine
+    @AppStorage(Settings.scaling) private var scaling = Scaling.fill.rawValue
+    @AppStorage(Settings.dim) private var dim = 0.0
+    @AppStorage(Settings.sound) private var sound = false
+    @AppStorage(Settings.volume) private var volume = 0.5
+    @AppStorage(Settings.speed) private var speed = 1.0
+    @AppStorage(Settings.displays) private var displays = DisplayMode.all.rawValue
+    @AppStorage(Settings.rotateMinutes) private var rotateMinutes = 0
+    @AppStorage(Settings.rotateSource) private var rotateSource = RotateSource.all.rawValue
+
+    var body: some View {
+        Form {
+            Section("Appearance") {
+                Picker("Scaling", selection: $scaling) {
+                    ForEach(Scaling.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                LabeledContent("Dim wallpaper") {
+                    HStack {
+                        Slider(value: $dim, in: 0...0.7)
+                            .frame(maxWidth: 220)
+                        Text("\(Int(dim * 100))%")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                }
+                Picker("Show on", selection: $displays) {
+                    ForEach(DisplayMode.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            }
+
+            Section {
+                Toggle("Play sound", isOn: $sound)
+                LabeledContent("Volume") {
+                    HStack {
+                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                        Slider(value: $volume, in: 0...1).frame(maxWidth: 200)
+                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!sound)
                 LabeledContent("Playback speed") {
                     HStack {
                         Slider(value: $speed, in: 0.25...2, step: 0.25)
                             .frame(maxWidth: 220)
                         Text(String(format: "%.2g×", speed))
                             .monospacedDigit()
-                            .frame(width: 40, alignment: .trailing)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .trailing)
                     }
                 }
-                Toggle("Fill the screen (crop videos & GIFs)", isOn: $videoFill)
-            }
-
-            Section {
-                Toggle("Pause when the desktop is covered by windows or full-screen apps", isOn: $pauseWhenCovered)
-                Toggle("Pause on battery power", isOn: $pauseOnBattery)
             } header: {
-                Text("Battery & Performance")
+                Text("Playback")
             } footer: {
-                Text("Kumo always pauses while the screen is locked or asleep.")
-            }
-
-            if NativeAerial.isSupported {
-                Section {
-                    Toggle("Live lock screen for video wallpapers", isOn: $nativeLockScreen)
-                    if engine.nativeActive {
-                        Label("Live on your lock screen", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else if engine.preparingNative {
-                        Label("Preparing video for the lock screen…", systemImage: "hourglass")
-                    }
-                } header: {
-                    Text("Live Lock Screen")
-                } footer: {
-                    Text("Video wallpapers (MotionBGs downloads and your imported videos) are added to macOS as a native Aerial named \"Kumo\", so the system plays them live on the lock screen and when you unlock. Kumo plays them on your desktop. Your original wallpaper settings are backed up and come back with Restore Original Wallpaper.")
-                }
-            }
-
-            Section {
-                Toggle("Keep lock screen & desktop picture in sync", isOn: $syncSystem)
-                HStack {
-                    Button("Update Lock Screen Now") { engine.syncLockScreen() }
-                    Button("Restore Original Wallpaper") { engine.restoreOriginalWallpaper() }
-                }
-            } header: {
-                Text("Lock Screen")
-            } footer: {
-                Text("For GIFs and still images (and videos when Live Lock Screen is off), Kumo sets a high-resolution still of the current wallpaper as your system picture. It shows on the lock screen, the login window, in Mission Control and whenever Kumo isn't running.")
+                Text("Sound plays from the main display only, for wallpapers that have audio.")
             }
 
             Section("Rotation") {
@@ -74,43 +241,181 @@ struct SettingsView: View {
                     Text("Every 30 minutes").tag(30)
                     Text("Every hour").tag(60)
                     Text("Every 3 hours").tag(180)
+                    Text("Every day").tag(1440)
                 }
-            }
-
-            UpdatesSection()
-
-            Section("General") {
-                Toggle("Launch Kumo at login", isOn: $launchAtLogin)
-                if let loginError {
-                    Text(loginError).font(.caption).foregroundStyle(.red)
+                Picker("Pick from", selection: $rotateSource) {
+                    ForEach(RotateSource.allCases) { Text($0.title).tag($0.rawValue) }
                 }
-                LabeledContent("Library folder") {
-                    Button("Show in Finder") { NSWorkspace.shared.open(Library.baseDir) }
-                }
+                .disabled(rotateMinutes == 0)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Settings")
-        .onChange(of: videoFill) { engine.reloadContent() }
-        .onChange(of: speed) { reloadIfMedia() }
-        .onChange(of: pauseOnBattery) { engine.updatePause() }
-        .onChange(of: pauseWhenCovered) { engine.updatePause() }
+        .onChange(of: scaling) { engine.applyLiveSettings() }
+        .onChange(of: dim) { engine.applyLiveSettings() }
+        .onChange(of: sound) { engine.applyLiveSettings() }
+        .onChange(of: volume) { engine.applyLiveSettings() }
+        .onChange(of: speed) { engine.reloadContent() }
+        .onChange(of: displays) { engine.refreshDisplays() }
         .onChange(of: rotateMinutes) { engine.rescheduleRotation() }
-        .onChange(of: nativeLockScreen) { if let wp = engine.current { engine.applyLockScreen(wp) } }
-        .onChange(of: launchAtLogin) { _, on in
-            do {
-                if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                loginError = nil
-            } catch {
-                loginError = "Couldn't change login item: \(error.localizedDescription). Move Kumo to /Applications and try again."
-                launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+// MARK: - Performance
+
+private struct PerformancePane: View {
+    @EnvironmentObject private var engine: WallpaperEngine
+    @AppStorage(Settings.pauseWhenCovered) private var pauseWhenCovered = true
+    @AppStorage(Settings.pauseOnBattery) private var pauseOnBattery = false
+    @AppStorage(Settings.pauseOnLowPower) private var pauseOnLowPower = true
+    @AppStorage(Settings.hoverPreviews) private var hoverPreviews = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("When windows or full-screen apps cover the desktop", isOn: $pauseWhenCovered)
+                Toggle("On battery power", isOn: $pauseOnBattery)
+                Toggle("In Low Power Mode", isOn: $pauseOnLowPower)
+            } header: {
+                Text("Pause the wallpaper")
+            } footer: {
+                Text("Kumo always pauses while the screen is locked or asleep.")
             }
+
+            Section {
+                Toggle("Play previews when hovering cards", isOn: $hoverPreviews)
+            } header: {
+                Text("Browsing")
+            } footer: {
+                Text("Turn off to save data and battery while browsing MotionBGs.")
+            }
+        }
+        .onChange(of: pauseWhenCovered) { engine.updatePause() }
+        .onChange(of: pauseOnBattery) { engine.updatePause() }
+        .onChange(of: pauseOnLowPower) { engine.updatePause() }
+    }
+}
+
+// MARK: - Lock Screen
+
+private struct LockScreenPane: View {
+    @EnvironmentObject private var engine: WallpaperEngine
+    @AppStorage(Settings.nativeLockScreen) private var nativeLockScreen = true
+    @AppStorage(Settings.syncSystemWallpaper) private var syncSystem = true
+
+    var body: some View {
+        Form {
+            if NativeAerial.isSupported {
+                Section {
+                    Toggle("Live lock screen for video wallpapers", isOn: $nativeLockScreen)
+                    if engine.preparingNative {
+                        Label("Preparing video for the lock screen…", systemImage: "hourglass")
+                    } else if engine.nativeActive {
+                        Label("Live on your lock screen", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+                } header: {
+                    Text("Live Lock Screen")
+                } footer: {
+                    Text("Video wallpapers are added to macOS as a native Aerial named \"Kumo\", so the system plays them live on the lock screen and when you unlock. Kumo plays them on your desktop.")
+                }
+            }
+
+            Section {
+                Toggle("Use a still of the wallpaper for the lock screen", isOn: $syncSystem)
+                Button("Update Lock Screen Picture Now") { engine.syncLockScreen() }
+            } header: {
+                Text("Still Picture")
+            } footer: {
+                Text("For GIFs and images (and videos when Live Lock Screen is off), Kumo sets a high-resolution still as your system picture. It shows on the lock screen, the login window, in Mission Control and whenever Kumo isn't running.")
+            }
+
+            Section {
+                Button("Restore Original Wallpaper") { engine.restoreOriginalWallpaper() }
+            } footer: {
+                Text("Puts back the wallpaper and lock screen you had before Kumo.")
+            }
+        }
+        .onChange(of: nativeLockScreen) { if let wp = engine.current { engine.applyLockScreen(wp) } }
+    }
+}
+
+// MARK: - Downloads & Storage
+
+private struct DownloadsPane: View {
+    @EnvironmentObject private var engine: WallpaperEngine
+    @EnvironmentObject private var library: Library
+    @ObservedObject private var store = MotionBGsStore.shared
+    @AppStorage(Settings.autoSetAfterDownload) private var autoSet = true
+    @State private var mediaSize: Int64 = 0
+    @State private var preparedSize: Int64 = 0
+    @State private var cacheSize: Int64 = 0
+    @State private var confirmDeleteAll = false
+
+    var body: some View {
+        Form {
+            Section("Downloads") {
+                Picker("Default quality", selection: $store.quality) {
+                    ForEach(MBQuality.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Set as wallpaper when a download finishes", isOn: $autoSet)
+            }
+
+            Section {
+                LabeledContent("Wallpapers (\(library.custom.count))", value: format(mediaSize))
+                if NativeAerial.isSupported {
+                    LabeledContent("Lock screen copies") {
+                        HStack {
+                            Text(format(preparedSize)).foregroundStyle(.secondary)
+                            Button("Clean Up") { NativeAerial.clearPreparedCopies(); refresh() }
+                        }
+                    }
+                }
+                LabeledContent("Image cache") {
+                    HStack {
+                        Text(format(cacheSize)).foregroundStyle(.secondary)
+                        Button("Clear") { ImageCache.shared.clear(); refresh() }
+                    }
+                }
+            } header: {
+                Text("Storage")
+            } footer: {
+                Text("Lock screen copies are converted versions of your video wallpapers. Unused ones are rebuilt automatically if you pick them again.")
+            }
+
+            Section {
+                Button("Show Library in Finder") { NSWorkspace.shared.open(Library.mediaDir) }
+                Button("Delete All Downloads…", role: .destructive) { confirmDeleteAll = true }
+                    .foregroundStyle(.red)
+                    .disabled(library.custom.isEmpty)
+            }
+        }
+        .task { refresh() }
+        .confirmationDialog("Delete all \(library.custom.count) downloaded and imported wallpapers?",
+                            isPresented: $confirmDeleteAll) {
+            Button("Delete All", role: .destructive) {
+                engine.removeAllWallpapers()
+                refresh()
+            }
+        } message: {
+            Text("This frees \(format(mediaSize + preparedSize)). Your original wallpaper is put back.")
         }
     }
 
-    /// Videos and GIFs need their player rebuilt to pick up a new speed.
-    private func reloadIfMedia() {
-        engine.reloadContent()
+    private func refresh() {
+        mediaSize = Library.mediaSize
+        preparedSize = NativeAerial.preparedSize
+        cacheSize = ImageCache.diskSize
+    }
+
+    private func format(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+// MARK: - Updates
+
+private struct UpdatesPane: View {
+    var body: some View {
+        Form { UpdatesSection() }
     }
 }
 

@@ -74,17 +74,11 @@ struct RootView: View {
             return !added.isEmpty
         } isTargeted: { dropTargeted = $0 }
         .sheet(isPresented: $showSettings) {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Settings").font(.title2.bold())
-                    Spacer()
-                    Button("Done") { showSettings = false }.keyboardShortcut(.defaultAction)
-                }
-                .padding([.horizontal, .top], 20)
-                SettingsView()
-            }
-            .frame(width: 580, height: 680)
-            .environmentObject(engine)
+            SettingsView(onDone: { showSettings = false })
+                .frame(width: 800, height: 600)
+                .preferredColorScheme(.dark)
+                .environmentObject(engine)
+                .environmentObject(library)
         }
         .alert("Download failed", isPresented: Binding(
             get: { store.downloadError != nil }, set: { if !$0 { store.downloadError = nil } }

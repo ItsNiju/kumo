@@ -116,6 +116,14 @@ final class ImageCache {
 
     func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
 
+    /// Empties the in-memory images and the on-disk web cache for motionbgs.com.
+    func clear() {
+        cache.removeAllObjects()
+        MotionBGs.session.configuration.urlCache?.removeAllCachedResponses()
+    }
+
+    static var diskSize: Int64 { Int64(MotionBGs.session.configuration.urlCache?.currentDiskUsage ?? 0) }
+
     func load(_ url: URL) async -> NSImage? {
         if let hit = cached(url) { return hit }
         if let task = inFlight[url] { return await task.value }

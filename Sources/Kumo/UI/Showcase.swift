@@ -216,6 +216,7 @@ struct HeartButton: View {
 
 struct PrimaryActionButton: View {
     let item: ShowcaseItem
+    @AppStorage(Settings.autoSetAfterDownload) private var autoSet = true
     var category: Category = .custom
     var large = false
     @EnvironmentObject private var engine: WallpaperEngine
@@ -248,7 +249,7 @@ struct PrimaryActionButton: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: isCurrent ? "checkmark" : (local == nil ? "arrow.down" : "sparkles"))
-                    Text(isCurrent ? "Current Wallpaper" : (local == nil ? "Download & Set" : "Set as Wallpaper"))
+                    Text(isCurrent ? "Current Wallpaper" : (local == nil ? (autoSet ? "Download & Set" : "Download") : "Set as Wallpaper"))
                 }
                 .font(.system(size: large ? 16 : 13, weight: .semibold))
                 .foregroundStyle(isCurrent ? Color.white : Color.black)
@@ -274,6 +275,7 @@ struct ShowcaseCard: View {
     @ObservedObject private var favorites = Favorites.shared
     @ObservedObject private var store = MotionBGsStore.shared
     @Environment(\.isTabActive) private var isTabActive
+    @AppStorage(Settings.hoverPreviews) private var hoverPreviews = true
     @State private var hovering = false
 
     var body: some View {
@@ -283,7 +285,7 @@ struct ShowcaseCard: View {
 
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .bottomLeading) {
-                ShowcaseMedia(item: item, playing: hovering && isTabActive)
+                ShowcaseMedia(item: item, playing: hovering && isTabActive && hoverPreviews)
                 LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
                     .opacity(hovering || downloading ? 1 : 0)
                 if hovering || downloading {

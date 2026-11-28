@@ -8,7 +8,6 @@ struct KumoApp: App {
     @ObservedObject private var library = Library.shared
 
     init() {
-        let args = CommandLine.arguments
         Settings.registerDefaults()
     }
 
@@ -35,9 +34,15 @@ struct KumoApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppPresence.applyDockIcon()
         WallpaperEngine.shared.start()
         Updater.shared.start()
-        NSApp.activate()
+        if UserDefaults.standard.bool(forKey: Settings.openWindowAtLaunch) {
+            NSApp.activate()
+        } else {
+            // SwiftUI opens the main window on launch; close it right away to start in the menu bar.
+            DispatchQueue.main.async { AppPresence.closeMainWindow() }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -106,6 +111,22 @@ struct UpdateMenuItem: View {
             Text("Downloading \(v)… \(Int(p * 100))%")
         } else {
             Button("Check for Updates…") { Task { await updater.check(userInitiated: true) } }
+        }
+    }
+}
+
+@MainActor
+enum AppPresence {
+    /// Kumo is a menu bar app; the Dock icon is optional.
+    static func applyDockIcon() {
+        let show = UserDefaults.standard.bool(forKey: Settings.showDockIcon)
+        NSApp.setActivationPolicy(show ? .regular : .accessory)
+        if show { NSApp.activate() }
+    }
+
+    static func closeMainWindow() {
+        for window in NSApp.windows where !(window is DesktopWindow) && window.title == "Kumo" {
+            window.close()
         }
     }
 }

@@ -26,9 +26,10 @@
 - **MotionBGs browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
-- **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery.
+- **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery or in Low Power Mode.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
-- Favorites, shuffle, auto-rotate (every 15 minutes to 3 hours), launch at login and a menu bar menu.
+- **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, playback speed, all displays or just the main one, Dock icon, start quietly in the menu bar, default download quality, and storage cleanup.
+- Favorites, shuffle, auto-rotate (every 15 minutes to once a day, from all wallpapers or favorites only), launch at login and a menu bar menu.
 - **Automatic updates** from GitHub Releases.
 
 ## Install
