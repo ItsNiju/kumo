@@ -170,7 +170,7 @@ final class Updater: ObservableObject {
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path])
         let app = dir.appendingPathComponent("Kumo.app")
         guard let bundle = Bundle(url: app),
-              bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
+              bundle.bundleIdentifier == (Bundle.main.bundleIdentifier ?? "app.kumo.livewallpaper"),
               bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version else {
             throw UpdateError.invalidBundle
         }
