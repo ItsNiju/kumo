@@ -151,9 +151,41 @@ struct WeatherWidget: View {
 struct MusicWidget: View {
     let s: CGFloat
     @ObservedObject private var np = NowPlaying.shared
+    @ObservedObject private var widgets = WidgetManager.shared
+    @AppStorage(Settings.musicLayout) private var layout = MusicLayout.compact.rawValue
+    @AppStorage(Settings.musicProgress) private var showProgress = true
+
+    /// Progress color follows the album art (or wallpaper), like Apple Music's lock screen.
+    private var accent: Color {
+        Color(nsColor: (widgets.artworkColor ?? widgets.wallpaperColor ?? .white).blended(withFraction: 0.35, of: .white) ?? .white)
+    }
 
     var body: some View {
         HStack(spacing: 14 * s) {
+            if layout != MusicLayout.minimal.rawValue {
+                artworkView
+            }
+            VStack(alignment: .leading, spacing: 7 * s) {
+                VStack(alignment: .leading, spacing: 1 * s) {
+                    Text(np.track?.title.isEmpty == false ? np.track!.title : (np.track == nil ? "Nothing playing" : (np.appName ?? "Playing")))
+                        .font(.system(size: 15 * s, weight: .semibold)).lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 12 * s, weight: .medium)).opacity(0.6).lineLimit(1)
+                }
+                if showProgress { progress }
+                HStack(spacing: 20 * s) {
+                    control("backward.fill") { np.send(.previous) }
+                    control(np.track?.playing == true ? "pause.fill" : "play.fill") { np.send(.togglePlayPause) }
+                    control("forward.fill") { np.send(.next) }
+                }
+                .disabled(np.track == nil)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var artworkView: some View {
             ZStack(alignment: .bottomTrailing) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(Color.white.opacity(0.1))
@@ -177,25 +209,6 @@ struct MusicWidget: View {
             }
             .onTapGesture { np.openPlayer() }
             .help(np.appName.map { "Open \($0)" } ?? "")
-
-            VStack(alignment: .leading, spacing: 7 * s) {
-                VStack(alignment: .leading, spacing: 1 * s) {
-                    Text(np.track?.title.isEmpty == false ? np.track!.title : (np.track == nil ? "Nothing playing" : (np.appName ?? "Playing")))
-                        .font(.system(size: 15 * s, weight: .semibold)).lineLimit(1)
-                    Text(subtitle)
-                        .font(.system(size: 12 * s, weight: .medium)).opacity(0.6).lineLimit(1)
-                }
-                progress
-                HStack(spacing: 20 * s) {
-                    control("backward.fill") { np.send(.previous) }
-                    control(np.track?.playing == true ? "pause.fill" : "play.fill") { np.send(.togglePlayPause) }
-                    control("forward.fill") { np.send(.next) }
-                }
-                .disabled(np.track == nil)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxHeight: .infinity)
     }
 
     private var subtitle: String {
@@ -214,7 +227,7 @@ struct MusicWidget: View {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.white.opacity(0.18))
-                            Capsule().fill(Color.white.opacity(0.85))
+                            Capsule().fill(accent)
                                 .frame(width: geo.size.width * min(1, pos / duration))
                         }
                     }

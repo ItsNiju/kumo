@@ -4,6 +4,8 @@ import ImageIO
 import SwiftUI
 
 extension Settings {
+    static let musicLayout = "widget.music.layout"
+    static let musicProgress = "widget.music.progress"
     static let widgetFocus = "widgetFocus"
     static let photoFolder = "photoFolder"
     static let photoInterval = "photoIntervalMinutes"
@@ -297,5 +299,78 @@ struct PhotoWidget: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 26 * s, style: .continuous))
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+    }
+}
+
+// MARK: - Now Playing layouts
+
+enum MusicLayout: String, CaseIterable, Identifiable {
+    case compact, artwork, minimal
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .compact: "Compact"
+        case .artwork: "Album Art Background"
+        case .minimal: "Text Only"
+        }
+    }
+    static var current: MusicLayout {
+        MusicLayout(rawValue: UserDefaults.standard.string(forKey: Settings.musicLayout) ?? "") ?? .compact
+    }
+}
+
+/// Blurred album art behind the Now Playing widget (the "Album Art Background" layout).
+struct MusicBackdrop: View {
+    let radius: CGFloat
+    @ObservedObject private var np = NowPlaying.shared
+    @AppStorage(Settings.musicLayout) private var layout = MusicLayout.compact.rawValue
+
+    var body: some View {
+        if layout == MusicLayout.artwork.rawValue, let art = np.artwork {
+            Color.clear
+                .overlay(Image(nsImage: art).resizable().scaledToFill().blur(radius: 26).saturation(1.3))
+                .overlay(LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .transition(.opacity)
+                .id(ObjectIdentifier(art))
+        }
+    }
+}
+
+// MARK: - Color picking
+
+enum ColorExtract {
+    /// The most prominent vivid color in an image (falls back to its average color).
+    static func vibrant(_ image: NSImage) -> NSColor? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let n = 32
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+
+        // Weight each pixel by how vivid it is, and bucket by hue.
+        var buckets = [(w: Double, r: Double, g: Double, b: Double)](repeating: (0, 0, 0, 0), count: 12)
+        var avg = (r: 0.0, g: 0.0, b: 0.0)
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let r = Double(px[i]) / 255, g = Double(px[i + 1]) / 255, b = Double(px[i + 2]) / 255
+            avg.r += r; avg.g += g; avg.b += b
+            let mx = max(r, g, b), mn = min(r, g, b)
+            let sat = mx == 0 ? 0 : (mx - mn) / mx
+            guard sat > 0.2, mx > 0.2 else { continue }
+            var hue: Double
+            if mx == r { hue = (g - b) / (mx - mn) } else if mx == g { hue = 2 + (b - r) / (mx - mn) } else { hue = 4 + (r - g) / (mx - mn) }
+            hue = (hue < 0 ? hue + 6 : hue) / 6
+            let w = sat * sat * (1 - abs(mx - 0.75))
+            let k = min(11, Int(hue * 12))
+            buckets[k].w += w; buckets[k].r += r * w; buckets[k].g += g * w; buckets[k].b += b * w
+        }
+        let count = Double(n * n)
+        if let best = buckets.max(by: { $0.w < $1.w }), best.w > 1.5 {
+            return NSColor(srgbRed: best.r / best.w, green: best.g / best.w, blue: best.b / best.w, alpha: 1)
+        }
+        return NSColor(srgbRed: avg.r / count, green: avg.g / count, blue: avg.b / count, alpha: 1)
     }
 }

@@ -25,9 +25,14 @@
 
 - **Wallpaper browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
-- **Desktop widgets** in Liquid Glass, 15 of them: clock, calendar (with dots on busy days), Up Next with today's and tomorrow's events, reminders you can tick off, weather, wallpaper controls, Now Playing for any app (Spotify, Apple Music, YouTube in your browser, podcasts and more), photo frame, world clock, countdown, sticky note, battery, CPU and memory, network speed and storage. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint, and have them fade back or hide while you work in an app.
+- **Desktop widgets** in Liquid Glass, 15 of them: clock, calendar (with dots on busy days), Up Next with today's and tomorrow's events, reminders you can tick off, weather, wallpaper controls, Now Playing for any app (Spotify, Apple Music, YouTube in your browser, podcasts and more), photo frame, world clock, countdown, sticky note, battery, CPU and memory, network speed and storage. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint (including **Match wallpaper** and **Match album art**), and have them fade back or hide while you work in an app. Right-click any widget to give it its own style, tint and size. Now Playing has compact, album-art-background and text-only layouts.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
-- **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery or in Low Power Mode.
+- **Built to save battery**:
+  - Each video is converted once into a copy sized for your display (HEVC, a few seconds), so a 4K file isn't decoded for a smaller screen. That roughly halves the video work.
+  - The frame rate you pick is baked into that copy, so skipped frames are never decoded.
+  - On battery it can switch to 1080p at 24 fps, or pause.
+  - Every display shares one decoder.
+  - Playback pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and in Low Power Mode. The gallery and widgets stop working when nobody can see them.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
 - **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, frame rate (Original, 60, 30, 24 or 15 fps), playback speed, all displays or just the main one, Dock icon, start quietly in the menu bar, default download quality, and storage cleanup.
 - Favorites, shuffle, auto-rotate (every 15 minutes to once a day, from all wallpapers or favorites only), launch at login and a menu bar menu.

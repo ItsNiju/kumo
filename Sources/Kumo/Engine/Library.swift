@@ -147,6 +147,7 @@ final class Library: ObservableObject {
         if let url = wp.fileURL { try? FileManager.default.removeItem(at: url) }
         custom.removeAll { $0.id == wp.id }
         save()
+        VideoOptimizer.prune()
     }
 
     /// Deletes every downloaded and imported wallpaper.
@@ -154,6 +155,7 @@ final class Library: ObservableObject {
         for wp in custom { if let url = wp.fileURL { try? FileManager.default.removeItem(at: url) } }
         custom.removeAll()
         save()
+        VideoOptimizer.clearAll()
     }
 
     /// Bytes used by downloaded and imported files.

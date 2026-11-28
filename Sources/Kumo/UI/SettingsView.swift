@@ -243,7 +243,7 @@ private struct WallpaperPane: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Lower frame rates use less energy. A cap above the video's own rate keeps it as it is. Sound plays from the main display only, for wallpapers that have audio.")
+                Text("Lower frame rates use less energy: the optimized copy is made at this rate, so fewer frames are decoded at all. A cap above the video's own rate keeps it as it is.")
             }
 
             Section("Rotation") {
@@ -308,7 +308,7 @@ private struct WidgetsPane: View {
             Section {
                 Toggle("Show widgets on the desktop", isOn: $enabled)
             } footer: {
-                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it. Click the sticky note to type in it.")
+                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it, and right-click one to give it its own style, tint and size. Click the sticky note to type in it.")
             }
 
             Section("Widgets") {
@@ -327,10 +327,12 @@ private struct WidgetsPane: View {
                 }
                 LabeledContent("Tint") {
                     HStack(spacing: 8) {
-                        ForEach(WidgetTint.allCases) { t in
+                        ForEach(WidgetTint.allCases.filter { $0 != .artwork }) { t in
                             Button { tint = t.rawValue } label: {
                                 Circle()
-                                    .fill(t == .none ? AnyShapeStyle(Color.white.opacity(0.15)) : AnyShapeStyle(t.swatch))
+                                    .fill(t == .none ? AnyShapeStyle(Color.white.opacity(0.15))
+                                          : t == .wallpaper ? AnyShapeStyle(AngularGradient(colors: [.pink, .orange, .yellow, .green, .blue, .purple, .pink], center: .center))
+                                          : AnyShapeStyle(t.swatch))
                                     .frame(width: 20, height: 20)
                                     .overlay(Circle().strokeBorder(.white, lineWidth: tint == t.rawValue ? 2 : 0))
                             }
@@ -498,15 +500,32 @@ private struct WidgetToggle: View {
 private struct PerformancePane: View {
     @EnvironmentObject private var engine: WallpaperEngine
     @AppStorage(Settings.pauseWhenCovered) private var pauseWhenCovered = true
-    @AppStorage(Settings.pauseOnBattery) private var pauseOnBattery = false
+    @AppStorage(Settings.batteryMode) private var batteryMode = BatteryMode.light.rawValue
+    @AppStorage(Settings.videoQuality) private var quality = VideoQuality.display.rawValue
     @AppStorage(Settings.pauseOnLowPower) private var pauseOnLowPower = true
     @AppStorage(Settings.hoverPreviews) private var hoverPreviews = true
 
     var body: some View {
         Form {
             Section {
+                Picker("Video quality", selection: $quality) {
+                    ForEach(VideoQuality.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Picker("On battery power", selection: $batteryMode) {
+                    ForEach(BatteryMode.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                if engine.optimizing {
+                    Label("Optimizing the current video…", systemImage: "hourglass")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Energy")
+            } footer: {
+                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" is lighter still.")
+            }
+
+            Section {
                 Toggle("When windows or full-screen apps cover the desktop", isOn: $pauseWhenCovered)
-                Toggle("On battery power", isOn: $pauseOnBattery)
                 Toggle("In Low Power Mode", isOn: $pauseOnLowPower)
             } header: {
                 Text("Pause the wallpaper")
@@ -523,7 +542,8 @@ private struct PerformancePane: View {
             }
         }
         .onChange(of: pauseWhenCovered) { engine.updatePause() }
-        .onChange(of: pauseOnBattery) { engine.updatePause() }
+        .onChange(of: batteryMode) { engine.reloadContent() }
+        .onChange(of: quality) { engine.reloadContent() }
         .onChange(of: pauseOnLowPower) { engine.updatePause() }
     }
 }
@@ -582,6 +602,7 @@ private struct DownloadsPane: View {
     @State private var mediaSize: Int64 = 0
     @State private var preparedSize: Int64 = 0
     @State private var cacheSize: Int64 = 0
+    @State private var optimizedSize: Int64 = 0
     @State private var confirmDeleteAll = false
 
     var body: some View {
@@ -603,6 +624,12 @@ private struct DownloadsPane: View {
                         }
                     }
                 }
+                LabeledContent("Optimized copies") {
+                    HStack {
+                        Text(format(optimizedSize)).foregroundStyle(.secondary)
+                        Button("Clean Up") { VideoOptimizer.clearAll(); refresh(); engine.reloadContent() }
+                    }
+                }
                 LabeledContent("Image cache") {
                     HStack {
                         Text(format(cacheSize)).foregroundStyle(.secondary)
@@ -612,7 +639,7 @@ private struct DownloadsPane: View {
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Lock screen copies are converted versions of your video wallpapers. Unused ones are rebuilt automatically if you pick them again. Online wallpapers come from MotionBGs; the artwork belongs to its creators and is for personal use.")
+                Text("Lock screen and optimized copies are converted versions of your video wallpapers. They're rebuilt automatically when needed. Online wallpapers come from MotionBGs; the artwork belongs to its creators and is for personal use.")
             }
 
             Section {
@@ -638,6 +665,7 @@ private struct DownloadsPane: View {
         mediaSize = Library.mediaSize
         preparedSize = NativeAerial.preparedSize
         cacheSize = ImageCache.diskSize
+        optimizedSize = VideoOptimizer.size
     }
 
     private func format(_ bytes: Int64) -> String {

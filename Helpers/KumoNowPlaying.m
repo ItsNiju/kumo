@@ -91,9 +91,9 @@ void kumo_now_playing_run(void) {
     });
     dispatch_resume(input);
 
-    // A slow safety poll in case a player doesn't post change notifications.
+    // A slow safety poll (every 15 s) in case a player doesn't post change notifications.
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
-    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC, NSEC_PER_SEC);
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC, 5 * NSEC_PER_SEC);
     dispatch_source_set_event_handler(timer, ^{ emit(); });
     dispatch_resume(timer);
 

@@ -32,10 +32,13 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var searchToken = 0
     @State private var dropTargeted = false
+    /// False while the window is minimized, hidden or fully covered: previews stop playing.
+    @State private var windowVisible = true
 
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
+                .background(WindowVisibilityReader(visible: $windowVisible))
 
             ZStack {
                 page(.home) {
@@ -123,16 +126,17 @@ struct RootView: View {
     @ViewBuilder
     private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
         if visited.contains(which) {
-            let active = tab == which
+            let shown = tab == which
+            let active = shown && windowVisible
             let side: CGFloat = which.index < tab.index ? -1 : 1
             content()
                 .environment(\.isTabActive, active)
-                .opacity(active ? 1 : 0)
-                .scaleEffect(active ? 1 : 0.985, anchor: .top)
-                .offset(x: active ? 0 : side * 36)
-                .allowsHitTesting(active)
-                .accessibilityHidden(!active)
-                .zIndex(active ? 1 : 0)
+                .opacity(shown ? 1 : 0)
+                .scaleEffect(shown ? 1 : 0.985, anchor: .top)
+                .offset(x: shown ? 0 : side * 36)
+                .allowsHitTesting(shown)
+                .accessibilityHidden(!shown)
+                .zIndex(shown ? 1 : 0)
         }
     }
 }
@@ -233,5 +237,44 @@ struct UpdatePill: View {
             .background(Capsule().fill(Theme.surface))
             .overlay(Capsule().strokeBorder(Theme.stroke))
         }
+    }
+}
+
+/// Reports whether the hosting window can be seen (not minimized, hidden or fully covered).
+struct WindowVisibilityReader: NSViewRepresentable {
+    @Binding var visible: Bool
+
+    final class Probe: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var observers: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                         NSWindow.didDeminiaturizeNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    self?.report()
+                })
+            }
+            report()
+        }
+
+        private func report() {
+            guard let window else { return }
+            onChange?(window.occlusionState.contains(.visible) && !window.isMiniaturized)
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.onChange = { v in if visible != v { DispatchQueue.main.async { visible = v } } }
+        return probe
+    }
+
+    func updateNSView(_ nsView: Probe, context: Context) {
+        nsView.onChange = { v in if visible != v { DispatchQueue.main.async { visible = v } } }
     }
 }

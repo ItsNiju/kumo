@@ -65,6 +65,14 @@ enum Settings {
             openWindowAtLaunch: true,
         ])
         registerWidgetDefaults()
+        // Kumo 1.2 had a single "pause on battery" switch.
+        if d.object(forKey: batteryMode) == nil, d.bool(forKey: pauseOnBattery) {
+            d.set(BatteryMode.pause.rawValue, forKey: batteryMode)
+        }
+        d.register(defaults: [
+            videoQuality: VideoQuality.display.rawValue,
+            batteryMode: BatteryMode.light.rawValue,
+        ])
     }
 
     static var currentScaling: Scaling {
@@ -118,11 +126,11 @@ protocol LiveAdjustable: AnyObject {
 
 @MainActor
 enum WallpaperViewFactory {
-    /// `primary` marks the one display allowed to play sound, so audio isn't doubled.
-    static func make(_ wp: Wallpaper, state: PlaybackState, primary: Bool) -> NSView {
+    static func make(_ wp: Wallpaper, state: PlaybackState, video: SharedVideo?) -> NSView {
         switch wp.source {
         case .video:
-            return VideoWallpaperView(url: wp.fileURL!, state: state, primary: primary)
+            guard let video else { return NSView() }
+            return VideoWallpaperView(player: video.player)
         case .gif:
             return GIFWallpaperView(url: wp.fileURL!, state: state)
         case .image:
@@ -133,69 +141,27 @@ enum WallpaperViewFactory {
 
 // MARK: - Video
 
+/// Shows the shared player on one display. Playback itself lives in `SharedVideo`.
 final class VideoWallpaperView: NSView, LiveAdjustable {
-    private let player = AVQueuePlayer()
-    private var looper: AVPlayerLooper?
     private let playerLayer = AVPlayerLayer()
-    private let primary: Bool
-    private var bag: Set<AnyCancellable> = []
-    private var wantsPaused = false
 
-    init(url: URL, state: PlaybackState, primary: Bool) {
-        self.primary = primary
+    init(player: AVPlayer) {
         super.init(frame: .zero)
         layer = CALayer()
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
-
         playerLayer.player = player
         playerLayer.frame = bounds
         playerLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         layer?.addSublayer(playerLayer)
-
         applyLiveSettings()
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        player.defaultRate = Float(UserDefaults.standard.double(forKey: Settings.speed))
-
-        state.$paused
-            .removeDuplicates()
-            .sink { [weak self] paused in
-                guard let self else { return }
-                self.wantsPaused = paused
-                guard self.looper != nil else { return } // applied once the item is ready
-                if paused { self.player.pause() } else { self.player.play() }
-            }
-            .store(in: &bag)
-
-        Task { @MainActor [weak self] in await self?.start(url) }
-    }
-
-    /// Builds the looping item, with a frame rate cap if one is set.
-    private func start(_ url: URL) async {
-        let asset = AVURLAsset(url: url)
-        let item = AVPlayerItem(asset: asset)
-        let cap = UserDefaults.standard.integer(forKey: Settings.frameRate)
-        if cap > 0, let composition = try? await AVMutableVideoComposition.videoComposition(withPropertiesOf: asset) {
-            // Render at a fixed rate instead of following the source's frame timing.
-            // Caps above the source rate leave it unchanged (no duplicated frames).
-            composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(cap))
-            composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
-            item.videoComposition = composition
-        }
-        looper = AVPlayerLooper(player: player, templateItem: item)
-        if !wantsPaused { player.play() }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func applyLiveSettings() {
-        let d = UserDefaults.standard
         playerLayer.videoGravity = Settings.currentScaling.videoGravity
-        player.isMuted = !(primary && d.bool(forKey: Settings.sound))
-        player.volume = Float(d.double(forKey: Settings.volume))
     }
-
-    deinit { player.pause() }
 }
 
 // MARK: - Animated GIF (Core Animation keyframes, no per-frame CPU work)

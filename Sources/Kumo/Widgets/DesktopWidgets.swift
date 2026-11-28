@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 
@@ -48,6 +49,28 @@ enum WidgetKind: String, CaseIterable, Identifiable {
     }
 
     var enabledKey: String { "widget.\(rawValue).enabled" }
+    // Per-widget overrides of the global look ("" or -1 means "use the default").
+    var styleKey: String { "widget.\(rawValue).style" }
+    var tintKey: String { "widget.\(rawValue).tint" }
+    var sizeKey: String { "widget.\(rawValue).size" }
+
+    @MainActor var style: WidgetStyle {
+        let d = UserDefaults.standard
+        return WidgetStyle(rawValue: d.string(forKey: styleKey) ?? "")
+            ?? WidgetStyle(rawValue: d.string(forKey: Settings.widgetStyle) ?? "") ?? .glass
+    }
+
+    @MainActor var tint: WidgetTint {
+        let d = UserDefaults.standard
+        if let own = d.object(forKey: tintKey) as? Int, own >= 0, let t = WidgetTint(rawValue: own) { return t }
+        return WidgetTint(rawValue: d.integer(forKey: Settings.widgetTint)) ?? .none
+    }
+
+    @MainActor var scale: CGFloat {
+        let d = UserDefaults.standard
+        return (WidgetSize(rawValue: d.string(forKey: sizeKey) ?? "")
+            ?? WidgetSize(rawValue: d.string(forKey: Settings.widgetSize) ?? "") ?? .medium).scale
+    }
     var originKey: String { "widget.\(rawValue).origin" }
 
     /// Size at the Medium scale.
@@ -117,6 +140,8 @@ extension Settings {
             clock24h: false,
             clockSeconds: false,
             widgetFocus: WidgetFocus.keep.rawValue,
+            musicLayout: MusicLayout.compact.rawValue,
+            musicProgress: true,
             photoInterval: 15,
         ]
         for kind in WidgetKind.allCases {
@@ -133,6 +158,11 @@ final class WidgetManager: ObservableObject {
 
     private var windows: [WidgetKind: WidgetWindow] = [:]
     private var observers: [NSObjectProtocol] = []
+    private var bag: Set<AnyCancellable> = []
+
+    /// Colors picked from the current wallpaper and album art, for the "Match" tints.
+    @Published private(set) var wallpaperColor: NSColor?
+    @Published private(set) var artworkColor: NSColor?
 
     func start() {
         let nc = NotificationCenter.default
@@ -140,6 +170,20 @@ final class WidgetManager: ObservableObject {
                                         object: nil, queue: .main) { _ in
             Task { @MainActor in WidgetManager.shared.clampAll() }
         })
+        WallpaperEngine.shared.$current
+            .map { $0?.id }
+            .removeDuplicates()
+            .sink { _ in Task { @MainActor in await WidgetManager.shared.updateWallpaperColor() } }
+            .store(in: &bag)
+        NowPlaying.shared.$artwork
+            .sink { image in
+                Task { @MainActor in
+                    let m = WidgetManager.shared
+                    m.artworkColor = image.flatMap(ColorExtract.vibrant)
+                    m.retint()
+                }
+            }
+            .store(in: &bag)
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in WidgetManager.shared.applyFocus(animated: true) }
@@ -191,6 +235,39 @@ final class WidgetManager: ObservableObject {
         applyFocus(animated: false)
     }
 
+    private func updateWallpaperColor() async {
+        guard let wp = WallpaperEngine.shared.current else { wallpaperColor = nil; retint(); return }
+        let image = await Thumbnailer.thumbnail(for: wp)
+        guard WallpaperEngine.shared.current?.id == wp.id else { return }
+        wallpaperColor = image.flatMap(ColorExtract.vibrant)
+        retint()
+    }
+
+    /// Re-applies tints without rebuilding the widgets.
+    func retint() {
+        windows.values.forEach { $0.applyTint() }
+    }
+
+    /// Rebuilds one widget after its look changed.
+    func rebuild(_ kind: WidgetKind) {
+        guard let window = windows[kind] else { return }
+        let origin = window.frame.origin
+        let oldHeight = window.frame.height
+        window.build()
+        // Keep the top edge where it was when the size changes.
+        window.setFrameOrigin(NSPoint(x: origin.x, y: origin.y + oldHeight - window.frame.height))
+    }
+
+    func remove(_ kind: WidgetKind) {
+        UserDefaults.standard.set(false, forKey: kind.enabledKey)
+        refresh()
+    }
+
+    /// True when at least one widget is on screen and not covered or faded out.
+    var anyVisible: Bool {
+        windows.values.contains { $0.alphaValue > 0.05 && $0.occlusionState.contains(.visible) }
+    }
+
     func resetPositions() {
         for kind in WidgetKind.allCases { UserDefaults.standard.removeObject(forKey: kind.originKey) }
         refresh()
@@ -217,13 +294,12 @@ final class WidgetManager: ObservableObject {
     private func defaultOrigin(for kind: WidgetKind, size: CGSize) -> NSPoint {
         guard let screen = NSScreen.screens.first else { return .zero }
         let area = screen.visibleFrame
-        let scale = WidgetWindow.currentScale
         let gap: CGFloat = 16
         var x = area.minX + 32
         var top = area.maxY - 32
         var columnWidth: CGFloat = 0
         for k in WidgetKind.allCases where k == kind || UserDefaults.standard.bool(forKey: k.enabledKey) {
-            let w = k.baseSize.width * scale, h = k.baseSize.height * scale
+            let w = k.baseSize.width * k.scale, h = k.baseSize.height * k.scale
             if top - h < area.minY + 16, columnWidth > 0 {
                 x += columnWidth + gap
                 top = area.maxY - 32
@@ -245,9 +321,8 @@ final class WidgetManager: ObservableObject {
 final class WidgetWindow: NSPanel, NSWindowDelegate {
     let kind: WidgetKind
 
-    static var currentScale: CGFloat {
-        (WidgetSize(rawValue: UserDefaults.standard.string(forKey: Settings.widgetSize) ?? "") ?? .medium).scale
-    }
+    private var glassView: NSView?
+    private var tintOverlay: NSView?
 
     init(kind: WidgetKind) {
         self.kind = kind
@@ -278,7 +353,7 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
         case .leftMouseDown:
             dragging = false
             let locked = UserDefaults.standard.bool(forKey: Settings.widgetsLocked)
-            let inNoteBody = kind == .note && event.locationInWindow.y < frame.height - 44 * Self.currentScale
+            let inNoteBody = kind == .note && event.locationInWindow.y < frame.height - 44 * MainActor.assumeIsolated { kind.scale }
             dragStart = locked || inNoteBody ? nil : (NSEvent.mouseLocation, frame.origin)
         case .leftMouseDragged:
             if let start = dragStart {
@@ -290,6 +365,9 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
                     return
                 }
             }
+        case .rightMouseDown:
+            MainActor.assumeIsolated { showMenu(event) }
+            return
         case .leftMouseUp:
             dragStart = nil
             if dragging {
@@ -308,12 +386,10 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
 
     @MainActor
     func build() {
-        let d = UserDefaults.standard
-        let style = WidgetStyle(rawValue: d.string(forKey: Settings.widgetStyle) ?? "") ?? .glass
-        let scale = Self.currentScale
+        let style = kind.style
+        let scale = kind.scale
         let size = CGSize(width: kind.baseSize.width * scale, height: kind.baseSize.height * scale)
         let radius = 26 * scale
-        let tint = WidgetTint(rawValue: d.integer(forKey: Settings.widgetTint)) ?? .none
         let rect = NSRect(origin: .zero, size: size)
 
         let host = NSHostingView(rootView: WidgetContent(kind: kind, scale: scale, style: style)
@@ -322,6 +398,8 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
         host.frame = rect
         host.autoresizingMask = [.width, .height]
 
+        glassView = nil
+        tintOverlay = nil
         hasShadow = style == .frosted
         let root: NSView
         switch style {
@@ -330,23 +408,34 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
                 let glass = NSGlassEffectView(frame: rect)
                 glass.cornerRadius = radius
                 glass.style = style == .clearGlass ? .clear : .regular
-                glass.tintColor = tint.color
                 glass.contentView = host
+                glassView = glass
                 root = glass
             } else {
-                root = Self.frosted(rect, radius: radius, host: host, tint: tint)
+                root = frosted(rect, radius: radius, host: host)
                 hasShadow = true
             }
         case .frosted:
-            root = Self.frosted(rect, radius: radius, host: host, tint: tint)
+            root = frosted(rect, radius: radius, host: host)
         case .minimal:
             root = host
         }
         contentView = root
         setContentSize(size)
+        applyTint()
     }
 
-    private static func frosted(_ rect: NSRect, radius: CGFloat, host: NSView, tint: WidgetTint) -> NSView {
+    @MainActor
+    func applyTint() {
+        let color = kind.tint.resolved
+        if #available(macOS 26.0, *), let glass = glassView as? NSGlassEffectView {
+            glass.tintColor = color?.withAlphaComponent(0.34)
+        }
+        tintOverlay?.layer?.backgroundColor = color?.withAlphaComponent(0.28).cgColor ?? NSColor.clear.cgColor
+    }
+
+    @MainActor
+    private func frosted(_ rect: NSRect, radius: CGFloat, host: NSView) -> NSView {
         let fx = NSVisualEffectView(frame: rect)
         fx.material = .hudWindow
         fx.blendingMode = .behindWindow
@@ -355,24 +444,113 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
             NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
             return true
         }
-        if let color = tint.color {
-            let overlay = NSView(frame: rect)
-            overlay.wantsLayer = true
-            overlay.layer?.backgroundColor = color.cgColor
-            overlay.autoresizingMask = [.width, .height]
-            fx.addSubview(overlay)
-        }
+        let overlay = NSView(frame: rect)
+        overlay.wantsLayer = true
+        overlay.autoresizingMask = [.width, .height]
+        fx.addSubview(overlay)
+        tintOverlay = overlay
         fx.addSubview(host)
         return fx
     }
+
+    // MARK: Right-click menu
+
+    @MainActor
+    private func showMenu(_ event: NSEvent) {
+        let d = UserDefaults.standard
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        let style = NSMenu()
+        let ownStyle = d.string(forKey: kind.styleKey) ?? ""
+        style.addItem(item("Default", checked: ownStyle.isEmpty) { d.removeObject(forKey: self.kind.styleKey) })
+        style.addItem(.separator())
+        for s in WidgetStyle.allCases {
+            style.addItem(item(s.title, checked: ownStyle == s.rawValue) { d.set(s.rawValue, forKey: self.kind.styleKey) })
+        }
+        menu.addItem(submenu("Style", style))
+
+        let tint = NSMenu()
+        let ownTint = (d.object(forKey: kind.tintKey) as? Int) ?? -1
+        tint.addItem(item("Default", checked: ownTint < 0) { d.removeObject(forKey: self.kind.tintKey) })
+        tint.addItem(.separator())
+        for t in WidgetTint.allCases where t != .artwork || kind == .music {
+            tint.addItem(item(t.title, checked: ownTint == t.rawValue) { d.set(t.rawValue, forKey: self.kind.tintKey) })
+        }
+        menu.addItem(submenu("Tint", tint))
+
+        let size = NSMenu()
+        let ownSize = d.string(forKey: kind.sizeKey) ?? ""
+        size.addItem(item("Default", checked: ownSize.isEmpty) { d.removeObject(forKey: self.kind.sizeKey) })
+        size.addItem(.separator())
+        for s in WidgetSize.allCases {
+            size.addItem(item(s.title, checked: ownSize == s.rawValue) { d.set(s.rawValue, forKey: self.kind.sizeKey) })
+        }
+        menu.addItem(submenu("Size", size))
+
+        if kind == .music {
+            menu.addItem(.separator())
+            let layout = NSMenu()
+            let current = MusicLayout.current
+            for l in MusicLayout.allCases {
+                layout.addItem(item(l.title, checked: current == l, rebuild: false) {
+                    d.set(l.rawValue, forKey: Settings.musicLayout)
+                })
+            }
+            menu.addItem(submenu("Layout", layout))
+            let progress = d.bool(forKey: Settings.musicProgress)
+            menu.addItem(item("Show Progress Bar", checked: progress, rebuild: false) {
+                d.set(!progress, forKey: Settings.musicProgress)
+            })
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(item("Remove Widget", checked: false, rebuild: false) {
+            WidgetManager.shared.remove(self.kind)
+        })
+        NSMenu.popUpContextMenu(menu, with: event, for: contentView ?? NSView())
+    }
+
+    private func submenu(_ title: String, _ sub: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = sub
+        return item
+    }
+
+    @MainActor
+    private func item(_ title: String, checked: Bool, rebuild: Bool = true, _ action: @escaping @MainActor () -> Void) -> NSMenuItem {
+        let item = ClosureMenuItem(title: title) {
+            action()
+            if rebuild { WidgetManager.shared.rebuild(self.kind) }
+        }
+        item.state = checked ? .on : .off
+        return item
+    }
+}
+
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: @MainActor () -> Void
+
+    init(title: String, handler: @escaping @MainActor () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func run() { MainActor.assumeIsolated { handler() } }
 }
 
 enum WidgetTint: Int, CaseIterable, Identifiable {
-    case none, blue, purple, pink, orange, green
+    // Raw values are stored in settings, so they stay fixed.
+    case none = 0, wallpaper = 6, artwork = 7, blue = 1, purple = 2, pink = 3, orange = 4, green = 5
     var id: Int { rawValue }
     var title: String {
         switch self {
         case .none: "None"
+        case .wallpaper: "Match wallpaper"
+        case .artwork: "Match album art"
         case .blue: "Blue"
         case .purple: "Purple"
         case .pink: "Pink"
@@ -382,7 +560,7 @@ enum WidgetTint: Int, CaseIterable, Identifiable {
     }
     var swatch: Color {
         switch self {
-        case .none: .gray
+        case .none, .wallpaper, .artwork: .gray
         case .blue: Color(hex: 0x2f7bff)
         case .purple: Color(hex: 0x8b6cff)
         case .pink: Color(hex: 0xff5fa2)
@@ -390,6 +568,14 @@ enum WidgetTint: Int, CaseIterable, Identifiable {
         case .green: Color(hex: 0x2ed47a)
         }
     }
-    var color: NSColor? { self == .none ? nil : NSColor(swatch).withAlphaComponent(0.28) }
+    /// The actual color right now ("Match" tints follow the wallpaper or album art).
+    @MainActor var resolved: NSColor? {
+        switch self {
+        case .none: nil
+        case .wallpaper: WidgetManager.shared.wallpaperColor
+        case .artwork: WidgetManager.shared.artworkColor ?? WidgetManager.shared.wallpaperColor
+        default: NSColor(swatch)
+        }
+    }
 }
 

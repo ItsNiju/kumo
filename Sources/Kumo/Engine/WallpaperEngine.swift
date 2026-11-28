@@ -27,9 +27,9 @@ final class DesktopWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func show(_ wp: Wallpaper) {
+    func show(_ wp: Wallpaper, video: SharedVideo?) {
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        let view = WallpaperViewFactory.make(wp, state: state, primary: isPrimary)
+        let view = WallpaperViewFactory.make(wp, state: state, video: video)
         view.frame = container.bounds
         view.autoresizingMask = [.width, .height]
         container.addSubview(view)
@@ -72,6 +72,10 @@ final class WallpaperEngine: ObservableObject {
     /// until they choose something in Kumo again.
     @Published private(set) var steppedAside = false
     private var nativeTask: Task<Void, Never>?
+    /// The one decoder for the current video, shared by every display.
+    private var video: SharedVideo?
+    private var videoSpec: VideoSpec?
+    @Published private(set) var optimizing = false
 
     private var windows: [CGDirectDisplayID: DesktopWindow] = [:]
     private var screensAsleep = false
@@ -89,6 +93,8 @@ final class WallpaperEngine: ObservableObject {
         started = true
         Settings.registerDefaults()
         SystemWallpaper.rememberOriginals()
+        onBattery = Self.isOnBattery()
+        VideoOptimizer.prune()
         observeSystem()
         rebuildWindows()
 
@@ -99,12 +105,11 @@ final class WallpaperEngine: ObservableObject {
             refreshWindowVisibility() // nothing picked yet: stay out of the way
         }
 
-        onBattery = Self.isOnBattery()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
             Task { @MainActor in
                 let engine = WallpaperEngine.shared
                 let now = Self.isOnBattery()
-                if now != engine.onBattery { engine.onBattery = now; engine.updatePause() }
+                if now != engine.onBattery { engine.onBattery = now; engine.powerSourceChanged() }
                 // macOS sometimes refreshes the Aerial catalog or resets the store; put ours back.
                 if engine.nativeActive && !engine.preparingNative && NativeAerial.verify() == .lost {
                     engine.stepAside()
@@ -120,7 +125,7 @@ final class WallpaperEngine: ObservableObject {
         current = wp
         steppedAside = false
         UserDefaults.standard.set(wp.id, forKey: Settings.currentID)
-        for window in windows.values { window.show(wp) }
+        loadContent(wp)
         refreshWindowVisibility()
         updatePause()
         applyLockScreen(wp, syncSystem: syncSystem)
@@ -189,11 +194,43 @@ final class WallpaperEngine: ObservableObject {
         }
     }
 
-    /// Re-creates the content views (e.g. after changing video fill or speed).
+    /// Re-creates the content views (e.g. after changing quality or frame rate).
     func reloadContent() {
         guard let current else { return }
-        for window in windows.values { window.show(current) }
+        loadContent(current, keepPosition: true)
         updatePause()
+    }
+
+    /// Builds the player (videos) and puts the wallpaper on every display. Videos play from an
+    /// optimized copy that matches the display; if it isn't made yet, the original plays meanwhile.
+    private func loadContent(_ wp: Wallpaper, keepPosition: Bool = false) {
+        let resume = keepPosition && video != nil ? video?.currentTime : nil
+        video?.stop()
+        video = nil
+        videoSpec = nil
+        if case .video = wp.source {
+            let spec = VideoSpec.current(onBattery: onBattery)
+            if let (url, optimized) = VideoOptimizer.playableURL(wp, spec) {
+                video = SharedVideo(url: url, capFPS: optimized ? 0 : spec.fps, startAt: resume)
+                videoSpec = spec
+            }
+            if VideoOptimizer.needsCopy(wp, spec) {
+                optimizing = true
+                VideoOptimizer.prepare(wp, spec) { made in
+                    let engine = WallpaperEngine.shared
+                    engine.optimizing = false
+                    if made, engine.current?.id == wp.id, engine.videoSpec == spec { engine.reloadContent() }
+                }
+            }
+        }
+        for window in windows.values { window.show(wp, video: video) }
+        updatePause()
+    }
+
+    /// Battery mode can switch the video to a lighter copy.
+    private func powerSourceChanged() {
+        guard let current, case .video = current.source else { updatePause(); return }
+        if VideoSpec.current(onBattery: onBattery) != videoSpec { reloadContent() } else { updatePause() }
     }
 
     func shuffle() {
@@ -236,6 +273,8 @@ final class WallpaperEngine: ObservableObject {
         current = nil
         UserDefaults.standard.removeObject(forKey: Settings.currentID)
         windows.values.forEach { $0.contentView = nil }
+        video?.stop()
+        video = nil
         if NativeAerial.isActive { NativeAerial.deactivate() }
         nativeActive = false
         refreshWindowVisibility()
@@ -278,6 +317,7 @@ final class WallpaperEngine: ObservableObject {
     /// Scaling, dimming and sound apply instantly without restarting playback.
     func applyLiveSettings() {
         windows.values.forEach { $0.applyLiveSettings() }
+        video?.applyLiveSettings()
     }
 
     /// Re-reads the "which displays" setting.
@@ -300,7 +340,6 @@ final class WallpaperEngine: ObservableObject {
                 window.setFrame(screen.frame, display: true)
                 if window.isPrimary != (id == primaryID) {
                     window.isPrimary = id == primaryID
-                    if let current { window.show(current) }
                 }
                 continue
             }
@@ -314,8 +353,11 @@ final class WallpaperEngine: ObservableObject {
                 }
             }
             windows[id] = window
-            if let current { window.show(current) }
+            if let current { window.show(current, video: video) }
             if windowsShouldShow { window.orderFront(nil) }
+        }
+        if let current, case .video = current.source, VideoSpec.current(onBattery: onBattery) != videoSpec {
+            reloadContent() // a different display size wants a different copy
         }
         updatePause()
     }
@@ -326,7 +368,7 @@ final class WallpaperEngine: ObservableObject {
         let defaults = UserDefaults.standard
         let global = userPaused || screensAsleep || screenLocked || steppedAside
             || (lowPowerMode && defaults.bool(forKey: Settings.pauseOnLowPower))
-            || (onBattery && defaults.bool(forKey: Settings.pauseOnBattery))
+            || (onBattery && defaults.string(forKey: Settings.batteryMode) == BatteryMode.pause.rawValue)
         let respectCover = defaults.bool(forKey: Settings.pauseWhenCovered)
         var anyPlaying = false
         for window in windows.values {
@@ -334,6 +376,7 @@ final class WallpaperEngine: ObservableObject {
             if window.state.paused != paused { window.state.paused = paused }
             if !paused { anyPlaying = true }
         }
+        video?.setPlaying(anyPlaying)
         isEffectivelyPaused = !anyPlaying
     }
 

@@ -30,6 +30,7 @@ struct WidgetContent: View {
         }
         .padding(kind == .photo ? 0 : 18 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { if kind == .music { MusicBackdrop(radius: 26 * scale) } }
         .foregroundStyle(.white)
         // Without a background the text needs a shadow to read on bright wallpapers.
         .shadow(color: .black.opacity(style == .minimal ? 0.55 : 0.18), radius: style == .minimal ? 6 : 2, y: 1)
@@ -45,7 +46,7 @@ private struct ClockWidget: View {
     @AppStorage(Settings.clockSeconds) private var seconds = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: seconds ? 1 : 15)) { context in
+        TimelineView(.periodic(from: Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now, by: seconds ? 1 : 60)) { context in
             VStack(alignment: .leading, spacing: 2 * s) {
                 Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                     .font(.system(size: 15 * s, weight: .semibold))
@@ -324,6 +325,8 @@ final class SystemMonitor: ObservableObject {
     }
 
     private func sample() {
+        // Nobody can see the gauges (covered, hidden or faded out): skip the work.
+        guard WidgetManager.shared.anyVisible else { return }
         if let ticks = Self.cpuTicks() {
             if let last = lastTicks, ticks.total > last.total {
                 cpu = Double(ticks.busy - last.busy) / Double(ticks.total - last.total)
