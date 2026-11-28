@@ -193,7 +193,7 @@ struct TopBar: View {
                 .overlay(Capsule().strokeBorder(Theme.stroke))
                 .animation(.tabSwitch, value: tab)
 
-                GlassCircleButton(icon: "magnifyingglass", help: "Search motionbgs.com", action: onSearch)
+                GlassCircleButton(icon: "magnifyingglass", help: "Search wallpapers", action: onSearch)
             }
         }
         .padding(.horizontal, 40)

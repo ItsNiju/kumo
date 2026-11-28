@@ -519,7 +519,7 @@ private struct PerformancePane: View {
             } header: {
                 Text("Browsing")
             } footer: {
-                Text("Turn off to save data and battery while browsing MotionBGs.")
+                Text("Turn off to save data and battery while browsing.")
             }
         }
         .onChange(of: pauseWhenCovered) { engine.updatePause() }
@@ -612,7 +612,7 @@ private struct DownloadsPane: View {
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Lock screen copies are converted versions of your video wallpapers. Unused ones are rebuilt automatically if you pick them again.")
+                Text("Lock screen copies are converted versions of your video wallpapers. Unused ones are rebuilt automatically if you pick them again. Online wallpapers come from MotionBGs; the artwork belongs to its creators and is for personal use.")
             }
 
             Section {

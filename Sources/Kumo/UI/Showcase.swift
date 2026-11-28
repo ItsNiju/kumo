@@ -24,9 +24,9 @@ enum ShowcaseItem: Identifiable, Hashable {
     var meta: [String] {
         switch self {
         case .local(let wp):
-            return [wp.category.title, wp.kindLabel] + (wp.sourceURL != nil ? ["MotionBGs"] : ["Imported"])
+            return [wp.category.title, wp.kindLabel] + (wp.sourceURL != nil ? ["Downloaded"] : ["Imported"])
         case .online(let mb):
-            return [mb.quality.isEmpty ? "HD" : mb.quality, "Live wallpaper", "motionbgs.com"]
+            return [mb.quality.isEmpty ? "HD" : mb.quality, "Live wallpaper"]
         }
     }
 
@@ -363,7 +363,7 @@ struct ShowcaseContextMenu: View {
         }
         Button(favorites.contains(item) ? "Remove from Favorites" : "Add to Favorites") { favorites.toggle(item) }
         if let url = item.webURL {
-            Button("Open on motionbgs.com") { NSWorkspace.shared.open(url) }
+            Button("Open in Browser") { NSWorkspace.shared.open(url) }
         }
         if let local, local.isCustom {
             Divider()

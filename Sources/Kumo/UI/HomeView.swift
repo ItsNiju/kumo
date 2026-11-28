@@ -80,7 +80,7 @@ struct HomeView: View {
                         HStack { Spacer(); ProgressView(); Spacer() }
                     } else if home.failed {
                         VStack(spacing: 12) {
-                            Label("Couldn't reach motionbgs.com", systemImage: "wifi.exclamationmark")
+                            Label("Couldn't load wallpapers", systemImage: "wifi.exclamationmark")
                                 .font(.headline)
                             Button("Try Again") { Task { await home.load(force: true) } }
                         }
@@ -95,16 +95,6 @@ struct HomeView: View {
                                  seeAll: { seeAll(section.topic) })
                     }
 
-                    if !home.sections.isEmpty {
-                        HStack(spacing: 6) {
-                            Text("Online wallpapers from")
-                            Link("motionbgs.com", destination: MotionBGs.base)
-                            Text("· Artwork belongs to its creators.")
-                        }
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondary)
-                        .padding(.horizontal, Theme.gutter)
-                    }
                 }
                 .padding(.bottom, 60)
             }
@@ -166,7 +156,7 @@ struct HomeView: View {
                             PrimaryActionButton(item: current, category: .custom, large: true)
                             HeartButton(item: current, size: 44)
                             if let url = current.webURL {
-                                GlassCircleButton(icon: "arrow.up.right", size: 44, help: "Open on motionbgs.com") {
+                                GlassCircleButton(icon: "arrow.up.right", size: 44, help: "Open in browser") {
                                     NSWorkspace.shared.open(url)
                                 }
                             }

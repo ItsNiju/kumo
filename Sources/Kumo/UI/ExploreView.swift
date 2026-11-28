@@ -15,7 +15,7 @@ struct ExploreView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(store.activeQuery.map { "“\($0)”" } ?? "Explore")
                             .font(.system(size: 40, weight: .bold))
-                        Text("10,000+ live wallpapers from motionbgs.com. Hover to preview, one click to set.")
+                        Text("10,000+ live wallpapers. Hover to preview, one click to set.")
                             .font(.system(size: 16)).foregroundStyle(Theme.secondary)
                     }
                     Spacer()
@@ -64,13 +64,6 @@ struct ExploreView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
 
-                HStack(spacing: 6) {
-                    Text("Wallpapers from")
-                    Link("motionbgs.com", destination: MotionBGs.base)
-                    Text("· Artwork belongs to its creators; for personal use.")
-                }
-                .font(.footnote)
-                .foregroundStyle(Theme.secondary)
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.top, 120)

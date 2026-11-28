@@ -102,7 +102,7 @@ final class MotionBGsStore: ObservableObject {
         loading = false
         hasMore = false
         error = (err as? URLError)?.code == .notConnectedToInternet
-            ? "You're offline." : "Couldn't load motionbgs.com (\(err.localizedDescription))."
+            ? "You're offline." : "Couldn't load wallpapers (\(err.localizedDescription))."
     }
 
     // MARK: Downloads

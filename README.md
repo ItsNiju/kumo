@@ -5,7 +5,7 @@
 <h1 align="center">Kumo</h1>
 
 <p align="center">
-  <b>Live wallpapers for macOS.</b> 10,000+ anime, aesthetic and game wallpapers from MotionBGs,<br>
+  <b>Live wallpapers for macOS.</b> 10,000+ anime, aesthetic and game wallpapers,<br>
   and a <b>live lock screen</b> on macOS 26 and later. Native Swift, tiny on battery.
 </p>
 
@@ -23,7 +23,7 @@
 
 ## Features
 
-- **MotionBGs browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
+- **Wallpaper browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
 - **Desktop widgets** in Liquid Glass, 15 of them: clock, calendar (with dots on busy days), Up Next with today's and tomorrow's events, reminders you can tick off, weather, wallpaper controls, music (Apple Music and Spotify), photo frame, world clock, countdown, sticky note, battery, CPU and memory, network speed and storage. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint, and have them fade back or hide while you work in an app.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
