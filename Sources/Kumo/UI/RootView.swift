@@ -4,6 +4,22 @@ import SwiftUI
 enum MainTab: String, CaseIterable, Identifiable {
     case home = "Home", explore = "Explore", library = "Library"
     var id: String { rawValue }
+    var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+}
+
+/// One spring for everything that moves when switching tabs (pages and the nav pill).
+extension Animation {
+    static let tabSwitch = Animation.spring(response: 0.46, dampingFraction: 0.9)
+}
+
+private struct TabActiveKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    /// False while a page is kept alive but hidden behind another tab.
+    var isTabActive: Bool {
+        get { self[TabActiveKey.self] }
+        set { self[TabActiveKey.self] = newValue }
+    }
 }
 
 struct RootView: View {
@@ -11,6 +27,8 @@ struct RootView: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var store = MotionBGsStore.shared
     @State private var tab: MainTab = .home
+    /// Pages are created on first visit and then kept alive, so switching never rebuilds them.
+    @State private var visited: Set<MainTab> = [.home]
     @State private var showSettings = false
     @State private var searchToken = 0
     @State private var dropTargeted = false
@@ -19,28 +37,23 @@ struct RootView: View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
 
-            Group {
-                switch tab {
-                case .home:
+            ZStack {
+                page(.home) {
                     HomeView(seeAll: { topic in
                         store.select(topic)
-                        tab = .explore
+                        select(.explore)
                     })
-                case .explore:
-                    ExploreView(focusToken: searchToken)
-                case .library:
-                    LibraryView(importAction: importFiles)
                 }
+                page(.explore) { ExploreView(focusToken: searchToken) }
+                page(.library) { LibraryView(importAction: importFiles) }
             }
             .ignoresSafeArea(edges: .top)
-            .transition(.opacity)
 
-            TopBar(tab: $tab,
-                   onSearch: { tab = .explore; searchToken += 1 },
+            TopBar(tab: Binding(get: { tab }, set: { select($0) }),
+                   onSearch: { select(.explore); searchToken += 1 },
                    onAdd: importFiles,
                    onSettings: { showSettings = true })
         }
-        .animation(.easeInOut(duration: 0.25), value: tab)
         .preferredColorScheme(.dark)
         .foregroundStyle(.white)
         .overlay(alignment: .bottom) { toast }
@@ -57,7 +70,7 @@ struct RootView: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             let added = library.importFiles(urls)
-            if let first = added.first { engine.apply(first); tab = .library }
+            if let first = added.first { engine.apply(first); select(.library) }
             return !added.isEmpty
         } isTargeted: { dropTargeted = $0 }
         .sheet(isPresented: $showSettings) {
@@ -102,7 +115,31 @@ struct RootView: View {
         panel.message = "Choose videos, GIFs or images to use as wallpapers"
         guard panel.runModal() == .OK else { return }
         let added = library.importFiles(panel.urls)
-        if let first = added.first { engine.apply(first); tab = .library }
+        if let first = added.first { engine.apply(first); select(.library) }
+    }
+
+    private func select(_ newTab: MainTab) {
+        guard newTab != tab else { return }
+        visited.insert(newTab)
+        withAnimation(.tabSwitch) { tab = newTab }
+    }
+
+    /// A kept-alive page. The incoming page slides in from the side it lives on
+    /// (Home ← Explore ← Library), with a slight scale and crossfade.
+    @ViewBuilder
+    private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
+        if visited.contains(which) {
+            let active = tab == which
+            let side: CGFloat = which.index < tab.index ? -1 : 1
+            content()
+                .environment(\.isTabActive, active)
+                .opacity(active ? 1 : 0)
+                .scaleEffect(active ? 1 : 0.985, anchor: .top)
+                .offset(x: active ? 0 : side * 36)
+                .allowsHitTesting(active)
+                .accessibilityHidden(!active)
+                .zIndex(active ? 1 : 0)
+        }
     }
 }
 
@@ -160,7 +197,7 @@ struct TopBar: View {
                 .background(Capsule().fill(Theme.surface))
                 .background(.ultraThinMaterial.opacity(0.6), in: Capsule())
                 .overlay(Capsule().strokeBorder(Theme.stroke))
-                .animation(.spring(duration: 0.35), value: tab)
+                .animation(.tabSwitch, value: tab)
 
                 GlassCircleButton(icon: "magnifyingglass", help: "Search motionbgs.com", action: onSearch)
             }

@@ -273,6 +273,7 @@ struct ShowcaseCard: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var favorites = Favorites.shared
     @ObservedObject private var store = MotionBGsStore.shared
+    @Environment(\.isTabActive) private var isTabActive
     @State private var hovering = false
 
     var body: some View {
@@ -282,7 +283,7 @@ struct ShowcaseCard: View {
 
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .bottomLeading) {
-                ShowcaseMedia(item: item, playing: hovering)
+                ShowcaseMedia(item: item, playing: hovering && isTabActive)
                 LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
                     .opacity(hovering || downloading ? 1 : 0)
                 if hovering || downloading {
@@ -331,6 +332,7 @@ struct ShowcaseCard: View {
         }
         .contentShape(Rectangle())
         .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hovering = h } }
+        .onChange(of: isTabActive) { _, active in if !active { hovering = false } }
         .onTapGesture(count: 2) {
             if let local { engine.apply(local) } else if case .online(let mb) = item {
                 store.download(mb, applyWhenDone: true, category: category)

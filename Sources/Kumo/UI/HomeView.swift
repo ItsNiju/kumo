@@ -58,6 +58,7 @@ final class HomeStore: ObservableObject {
 struct HomeView: View {
     let seeAll: (MBTopic) -> Void
     @ObservedObject private var home = HomeStore.shared
+    @Environment(\.isTabActive) private var isActive
     @State private var featuredIndex = 0
     @State private var heroHovered = false
 
@@ -110,9 +111,9 @@ struct HomeView: View {
             .scrollIndicators(.hidden)
         }
         .task { await home.load() }
-        .task(id: "\(featuredIndex)-\(heroHovered)-\(heroItems.count)") {
+        .task(id: "\(featuredIndex)-\(heroHovered)-\(heroItems.count)-\(isActive)") {
             // Auto-advance the hero every 10 seconds unless the pointer is resting on it.
-            guard !heroHovered, heroItems.count > 1 else { return }
+            guard isActive, !heroHovered, heroItems.count > 1 else { return }
             try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.8)) { featuredIndex = (featuredIndex + 1) % heroItems.count }
@@ -126,7 +127,7 @@ struct HomeView: View {
 
         ZStack(alignment: .bottomLeading) {
             if let current {
-                ShowcaseMedia(item: current, playing: true, hiRes: true)
+                ShowcaseMedia(item: current, playing: isActive, hiRes: true)
                     .id(current.id)
                     .transition(.opacity)
                     .frame(width: width, height: height)
