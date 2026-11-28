@@ -1,0 +1,385 @@
+import AppKit
+import EventKit
+import SwiftUI
+
+private let calendarRed = Color(hex: 0xff5f57)
+
+// MARK: - Up Next (today's events)
+
+struct UpNextWidget: View {
+    let s: CGFloat
+    @ObservedObject private var events = EventsStore.shared
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 10 * s) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("UP NEXT").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(calendarRed)
+                    Spacer()
+                    Text(context.date.formatted(.dateTime.weekday(.abbreviated).day()))
+                        .font(.system(size: 12 * s, weight: .semibold)).opacity(0.6)
+                }
+                content(now: context.date)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
+        if !events.authorized {
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 10 * s) {
+                Text("See today's events and meetings here.")
+                    .font(.system(size: 13 * s, weight: .medium)).opacity(0.75)
+                Button {
+                    events.status == .notDetermined ? events.requestAccess() : events.openPrivacySettings()
+                } label: {
+                    Text(events.status == .notDetermined ? "Allow Calendar Access" : "Open Privacy Settings")
+                        .font(.system(size: 12 * s, weight: .semibold))
+                        .padding(.horizontal, 12 * s).padding(.vertical, 7 * s)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        } else if events.upcoming.isEmpty {
+            Spacer(minLength: 0)
+            HStack(spacing: 10 * s) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 22 * s)).foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2 * s) {
+                    Text("All clear").font(.system(size: 15 * s, weight: .semibold))
+                    Text("Nothing else today or tomorrow").font(.system(size: 12 * s)).opacity(0.6)
+                }
+            }
+            Spacer(minLength: 0)
+        } else {
+            let shown = Array(events.upcoming.prefix(4))
+            VStack(alignment: .leading, spacing: 9 * s) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, event in
+                    row(event, now: now)
+                }
+                if events.upcoming.count > shown.count {
+                    Text("+\(events.upcoming.count - shown.count) more")
+                        .font(.system(size: 11 * s, weight: .semibold)).opacity(0.5)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func row(_ event: EKEvent, now: Date) -> some View {
+        HStack(spacing: 10 * s) {
+            RoundedRectangle(cornerRadius: 2 * s)
+                .fill(Color(nsColor: event.calendar?.color ?? .systemBlue))
+                .frame(width: 4 * s, height: 32 * s)
+            VStack(alignment: .leading, spacing: 1 * s) {
+                Text(event.title ?? "Untitled")
+                    .font(.system(size: 14 * s, weight: .semibold))
+                    .lineLimit(1)
+                Text(when(event, now: now))
+                    .font(.system(size: 11.5 * s, weight: .medium))
+                    .opacity(0.62)
+                    .lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { openCalendar() }
+    }
+
+    private func when(_ event: EKEvent, now: Date) -> String {
+        let cal = Calendar.current
+        let tomorrow = !cal.isDateInToday(max(event.startDate, cal.startOfDay(for: now)))
+        let prefix = tomorrow ? "Tomorrow, " : ""
+        if event.isAllDay { return tomorrow ? "Tomorrow, all day" : "All day" }
+        let start = event.startDate.formatted(date: .omitted, time: .shortened)
+        let end = event.endDate.formatted(date: .omitted, time: .shortened)
+        if event.startDate <= now { return "Now until \(end)" }
+        let minutes = Int(event.startDate.timeIntervalSince(now) / 60)
+        if minutes < 60 { return "In \(max(1, minutes)) min · \(start)" }
+        return "\(prefix)\(start) to \(end)"
+    }
+
+    private func openCalendar() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        }
+    }
+}
+
+// MARK: - Weather
+
+struct WeatherWidget: View {
+    let s: CGFloat
+    @ObservedObject private var weather = WeatherStore.shared
+
+    var body: some View {
+        if let now = weather.now {
+            let info = WeatherStore.describe(now.code, isDay: now.isDay)
+            VStack(alignment: .leading, spacing: 2 * s) {
+                HStack {
+                    Text(now.place).font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
+                    Image(systemName: "location.fill").font(.system(size: 9 * s)).opacity(0.6)
+                    Spacer(minLength: 0)
+                }
+                HStack(alignment: .center) {
+                    Text("\(Int(now.temp.rounded()))°")
+                        .font(.system(size: 46 * s, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                    Spacer()
+                    Image(systemName: info.symbol)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.system(size: 34 * s))
+                }
+                Spacer(minLength: 0)
+                Text(info.text).font(.system(size: 12 * s, weight: .semibold))
+                Text("H:\(Int(now.high.rounded()))°  L:\(Int(now.low.rounded()))°")
+                    .font(.system(size: 12 * s, weight: .medium)).opacity(0.65)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8 * s) {
+                Image(systemName: "cloud.sun.fill").symbolRenderingMode(.multicolor).font(.system(size: 30 * s))
+                Text(weather.message ?? "Loading weather…")
+                    .font(.system(size: 13 * s, weight: .medium)).opacity(0.75)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Music
+
+struct MusicWidget: View {
+    let s: CGFloat
+    @ObservedObject private var music = MusicStore.shared
+
+    var body: some View {
+        HStack(spacing: 14 * s) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14 * s, style: .continuous).fill(Color.white.opacity(0.1))
+                if let track = music.track, let icon = music.appIcon(track.app) {
+                    Image(nsImage: icon).resizable().scaledToFit().padding(8 * s)
+                } else {
+                    Image(systemName: "music.note").font(.system(size: 26 * s)).opacity(0.6)
+                }
+            }
+            .frame(width: 74 * s, height: 74 * s)
+            .onTapGesture { music.openPlayer() }
+
+            VStack(alignment: .leading, spacing: 8 * s) {
+                VStack(alignment: .leading, spacing: 1 * s) {
+                    Text(music.track?.title ?? "Not playing")
+                        .font(.system(size: 15 * s, weight: .semibold)).lineLimit(1)
+                    Text(music.track.map { $0.artist.isEmpty ? $0.app : $0.artist } ?? "Play something in Music or Spotify")
+                        .font(.system(size: 12 * s, weight: .medium)).opacity(0.6).lineLimit(1)
+                }
+                HStack(spacing: 18 * s) {
+                    control("backward.fill") { music.send("previous track") }
+                    control(music.track?.playing == true ? "pause.fill" : "play.fill") { music.send("playpause") }
+                    control("forward.fill") { music.send("next track") }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func control(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 16 * s, weight: .semibold))
+                .frame(width: 26 * s, height: 26 * s)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - World clock
+
+struct WorldClockWidget: View {
+    let s: CGFloat
+    @AppStorage(Settings.worldClocks[0]) private var z1 = "America/New_York"
+    @AppStorage(Settings.worldClocks[1]) private var z2 = "Europe/London"
+    @AppStorage(Settings.worldClocks[2]) private var z3 = "Asia/Tokyo"
+    @AppStorage(Settings.clock24h) private var use24h = false
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(spacing: 10 * s) {
+                ForEach([z1, z2, z3], id: \.self) { zone in
+                    row(zone, now: context.date)
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    private func row(_ zone: String, now: Date) -> some View {
+        let tz = TimeZone(identifier: zone) ?? .current
+        var cal = Calendar.current
+        cal.timeZone = tz
+        let hour = cal.component(.hour, from: now)
+        let diffMinutes = (tz.secondsFromGMT(for: now) - TimeZone.current.secondsFromGMT(for: now)) / 60
+        let sign = diffMinutes < 0 ? "-" : "+"
+        let offset = abs(diffMinutes) % 60 == 0
+            ? "\(sign)\(abs(diffMinutes) / 60)h"
+            : "\(sign)\(abs(diffMinutes) / 60):\(String(format: "%02d", abs(diffMinutes) % 60))"
+        let f = DateFormatter()
+        f.timeZone = tz
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = use24h ? "HH:mm" : "h:mm a"
+        let dayShift = cal.ordinality(of: .day, in: .era, for: now)! - Calendar.current.ordinality(of: .day, in: .era, for: now)!
+        let dayText = dayShift == 0 ? "Today" : (dayShift > 0 ? "Tomorrow" : "Yesterday")
+        return HStack(spacing: 10 * s) {
+            Image(systemName: (6..<18).contains(hour) ? "sun.max.fill" : "moon.fill")
+                .symbolRenderingMode(.multicolor)
+                .font(.system(size: 14 * s))
+                .frame(width: 20 * s)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(WorldCities.name(for: zone)).font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
+                Text("\(dayText), \(offset)")
+                    .font(.system(size: 10.5 * s, weight: .medium)).opacity(0.55)
+            }
+            Spacer()
+            Text(f.string(from: now))
+                .font(.system(size: 20 * s, weight: .medium, design: .rounded))
+                .monospacedDigit()
+        }
+    }
+}
+
+// MARK: - Countdown
+
+struct CountdownWidget: View {
+    let s: CGFloat
+    @AppStorage(Settings.countdownTitle) private var title = "New Year"
+    @AppStorage(Settings.countdownDate) private var target = 0.0
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let date = targetDate
+            let comps = Calendar.current.dateComponents([.day, .hour, .minute], from: context.date, to: date)
+            VStack(alignment: .leading, spacing: 4 * s) {
+                Text(title.isEmpty ? "Countdown" : title)
+                    .font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                if date <= context.date {
+                    Text("It's here!").font(.system(size: 34 * s, weight: .bold, design: .rounded))
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 4 * s) {
+                        Text("\(comps.day ?? 0)")
+                            .font(.system(size: 46 * s, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text((comps.day ?? 0) == 1 ? "day" : "days")
+                            .font(.system(size: 16 * s, weight: .semibold)).opacity(0.7)
+                    }
+                    Text("\(comps.hour ?? 0)h \(comps.minute ?? 0)m · \(date.formatted(.dateTime.day().month(.abbreviated).year()))")
+                        .font(.system(size: 11.5 * s, weight: .medium)).opacity(0.6)
+                }
+            }
+        }
+    }
+
+    /// Defaults to next New Year's Day until a date is set.
+    private var targetDate: Date {
+        if target > 0 { return Date(timeIntervalSinceReferenceDate: target) }
+        let cal = Calendar.current
+        let year = cal.component(.year, from: .now) + 1
+        return cal.date(from: DateComponents(year: year, month: 1, day: 1)) ?? .now
+    }
+}
+
+// MARK: - Sticky note
+
+struct NoteWidget: View {
+    let s: CGFloat
+    @AppStorage(Settings.noteText) private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6 * s) {
+            Label("Note", systemImage: "note.text")
+                .font(.system(size: 12 * s, weight: .heavy))
+                .foregroundStyle(Color(hex: 0xffd60a))
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Click to write…").font(.system(size: 15 * s)).opacity(0.45).padding(.top, 1)
+                }
+                TextEditor(text: $text)
+                    .font(.system(size: 15 * s, weight: .medium))
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
+                    .padding(.leading, -5)
+            }
+        }
+    }
+}
+
+// MARK: - Network
+
+struct NetworkWidget: View {
+    let s: CGFloat
+    @ObservedObject private var monitor = SystemMonitor.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8 * s) {
+            row("arrow.down.circle.fill", Color(hex: 0x2ed47a), "Download", monitor.downRate)
+            row("arrow.up.circle.fill", Color(hex: 0x2f7bff), "Upload", monitor.upRate)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func row(_ icon: String, _ color: Color, _ title: String, _ rate: Double) -> some View {
+        HStack(spacing: 10 * s) {
+            Image(systemName: icon).font(.system(size: 22 * s)).foregroundStyle(color)
+            Text(title).font(.system(size: 12 * s, weight: .semibold)).opacity(0.65)
+            Spacer()
+            Text(ByteCountFormatter.string(fromByteCount: Int64(rate), countStyle: .file) + "/s")
+                .font(.system(size: 17 * s, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+        }
+    }
+}
+
+// MARK: - Storage
+
+struct StorageWidget: View {
+    let s: CGFloat
+    @ObservedObject private var monitor = SystemMonitor.shared
+
+    var body: some View {
+        let total = max(1, monitor.diskTotal)
+        let used = Double(total - monitor.diskFree) / Double(total)
+        VStack(alignment: .leading, spacing: 8 * s) {
+            HStack {
+                Label("Macintosh HD", systemImage: "internaldrive.fill")
+                    .font(.system(size: 12 * s, weight: .semibold)).opacity(0.75)
+                Spacer()
+                Text("\(Int((used * 100).rounded()))%")
+                    .font(.system(size: 12 * s, weight: .semibold)).opacity(0.6)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule().fill(used > 0.9 ? Color.red : Color(hex: 0x14b8a6))
+                        .frame(width: geo.size.width * used)
+                }
+            }
+            .frame(height: 8 * s)
+            Text("\(fmt(monitor.diskFree)) free of \(fmt(monitor.diskTotal))")
+                .font(.system(size: 15 * s, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// Whole units ("63 GB"), which fit the widget better than "62.76 GB".
+    private func fmt(_ bytes: Int64) -> String {
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        f.allowedUnits = bytes >= 1_000_000_000_000 ? [.useTB] : [.useGB]
+        let text = f.string(fromByteCount: bytes)
+        guard let number = Double(text.split(separator: " ").first?.replacingOccurrences(of: ",", with: ".") ?? "") else { return text }
+        return "\(Int(number.rounded())) \(text.split(separator: " ").last ?? "")"
+    }
+}

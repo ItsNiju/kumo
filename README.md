@@ -25,7 +25,7 @@
 
 - **MotionBGs browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
-- **Desktop widgets** in Liquid Glass: clock, calendar, wallpaper controls, battery, and CPU and memory. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint.
+- **Desktop widgets** in Liquid Glass, 13 of them: clock, calendar (with dots on busy days), Up Next with today's and tomorrow's events, weather, wallpaper controls, music (Apple Music and Spotify), world clock, countdown, sticky note, battery, CPU and memory, network speed and storage. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
 - **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery or in Low Power Mode.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
@@ -101,7 +101,7 @@ scripts/             release.sh, make_icon.swift
 
 ## Privacy
 
-No accounts, analytics or tracking. Kumo only talks to `motionbgs.com` (browsing and downloads, with a `Kumo/1.0` user agent) and `api.github.com` / `github.com` (update checks).
+No accounts, analytics or tracking. Kumo only talks to `motionbgs.com` (browsing and downloads, with a `Kumo/1.0` user agent), `api.github.com` / `github.com` (update checks) and, if you turn on the Weather widget, `open-meteo.com` (it receives only the city you type). Calendar events are read on your Mac and never sent anywhere.
 
 ## Credits
 

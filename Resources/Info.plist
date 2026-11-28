@@ -26,6 +26,12 @@
     <string>public.app-category.entertainment</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Kumo shows today's events in the Calendar and Up Next desktop widgets.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Kumo shows today's events in the Calendar and Up Next desktop widgets.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Kumo's Music widget uses this to play, pause and skip tracks in Music or Spotify.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Kumo Live Wallpapers</string>
 </dict>

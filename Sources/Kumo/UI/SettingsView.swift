@@ -282,13 +282,27 @@ private struct WidgetsPane: View {
     @AppStorage(Settings.widgetsLocked) private var locked = false
     @AppStorage(Settings.clock24h) private var use24h = false
     @AppStorage(Settings.clockSeconds) private var seconds = false
+    @AppStorage(WidgetKind.weather.enabledKey) private var weatherOn = false
+    @AppStorage(WidgetKind.worldClock.enabledKey) private var worldOn = false
+    @AppStorage(WidgetKind.countdown.enabledKey) private var countdownOn = false
+    @AppStorage(WidgetKind.upNext.enabledKey) private var upNextOn = true
+    @AppStorage(WidgetKind.calendar.enabledKey) private var calendarOn = true
+    @AppStorage(Settings.weatherCity) private var city = ""
+    @AppStorage(Settings.weatherFahrenheit) private var fahrenheit = false
+    @AppStorage(Settings.worldClocks[0]) private var z1 = "America/New_York"
+    @AppStorage(Settings.worldClocks[1]) private var z2 = "Europe/London"
+    @AppStorage(Settings.worldClocks[2]) private var z3 = "Asia/Tokyo"
+    @AppStorage(Settings.countdownTitle) private var countdownTitle = "New Year"
+    @AppStorage(Settings.countdownDate) private var countdownDate = 0.0
+    @ObservedObject private var events = EventsStore.shared
+    @State private var cityDraft = ""
 
     var body: some View {
         Form {
             Section {
                 Toggle("Show widgets on the desktop", isOn: $enabled)
             } footer: {
-                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it.")
+                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it. Click the sticky note to type in it.")
             }
 
             Section("Widgets") {
@@ -334,11 +348,75 @@ private struct WidgetsPane: View {
                 Toggle("Show seconds", isOn: $seconds)
             }
             .disabled(!enabled)
+
+            if upNextOn || calendarOn {
+                Section {
+                    LabeledContent("Calendar access") {
+                        if events.authorized {
+                            Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if events.status == .notDetermined {
+                            Button("Allow Access") { events.requestAccess() }
+                        } else {
+                            Button("Open Privacy Settings") { events.openPrivacySettings() }
+                        }
+                    }
+                } header: {
+                    Text("Calendar and Up Next")
+                } footer: {
+                    Text("Events come from the calendars in the Calendar app, including iCloud, Google and Exchange accounts. They never leave your Mac.")
+                }
+            }
+
+            if weatherOn {
+                Section {
+                    TextField("City", text: $cityDraft, prompt: Text("e.g. Tokyo"))
+                        .onSubmit { city = cityDraft }
+                    Picker("Units", selection: $fahrenheit) {
+                        Text("Celsius").tag(false)
+                        Text("Fahrenheit").tag(true)
+                    }
+                } header: {
+                    Text("Weather")
+                } footer: {
+                    Text("Press Return to save the city. Weather comes from Open-Meteo, which only receives the city name.")
+                }
+            }
+
+            if worldOn {
+                Section("World Clock") {
+                    cityPicker("First city", $z1)
+                    cityPicker("Second city", $z2)
+                    cityPicker("Third city", $z3)
+                }
+            }
+
+            if countdownOn {
+                Section("Countdown") {
+                    TextField("Title", text: $countdownTitle)
+                    DatePicker("Date", selection: Binding(
+                        get: { countdownDate > 0 ? Date(timeIntervalSinceReferenceDate: countdownDate) : nextNewYear },
+                        set: { countdownDate = $0.timeIntervalSinceReferenceDate }))
+                }
+            }
         }
+        .onAppear { cityDraft = city }
+        .onChange(of: city) { Task { await WeatherStore.shared.refresh() } }
+        .onChange(of: fahrenheit) { Task { await WeatherStore.shared.refresh() } }
         .onChange(of: enabled) { WidgetManager.shared.refresh() }
         .onChange(of: style) { WidgetManager.shared.refresh() }
         .onChange(of: size) { WidgetManager.shared.refresh() }
         .onChange(of: tint) { WidgetManager.shared.refresh() }
+    }
+
+    private func cityPicker(_ title: String, _ zone: Binding<String>) -> some View {
+        Picker(title, selection: zone) {
+            ForEach(WorldCities.all, id: \.zone) { Text($0.name).tag($0.zone) }
+        }
+    }
+
+    private var nextNewYear: Date {
+        let cal = Calendar.current
+        return cal.date(from: DateComponents(year: cal.component(.year, from: .now) + 1, month: 1, day: 1)) ?? .now
     }
 
     private var liquidGlassNote: String {

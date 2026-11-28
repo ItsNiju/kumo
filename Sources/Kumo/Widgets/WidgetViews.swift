@@ -13,9 +13,17 @@ struct WidgetContent: View {
             switch kind {
             case .clock: ClockWidget(s: scale)
             case .calendar: CalendarWidget(s: scale)
+            case .upNext: UpNextWidget(s: scale)
+            case .weather: WeatherWidget(s: scale)
             case .nowPlaying: NowPlayingWidget(s: scale)
+            case .music: MusicWidget(s: scale)
+            case .worldClock: WorldClockWidget(s: scale)
+            case .countdown: CountdownWidget(s: scale)
+            case .note: NoteWidget(s: scale)
             case .battery: BatteryWidget(s: scale)
             case .system: SystemWidget(s: scale)
+            case .network: NetworkWidget(s: scale)
+            case .storage: StorageWidget(s: scale)
             }
         }
         .padding(18 * scale)
@@ -75,6 +83,7 @@ private struct ClockWidget: View {
 
 private struct CalendarWidget: View {
     let s: CGFloat
+    @ObservedObject private var events = EventsStore.shared
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -98,6 +107,13 @@ private struct CalendarWidget: View {
                                 .monospacedDigit()
                                 .frame(width: 22 * s, height: 22 * s)
                                 .background(Circle().fill(isToday ? Color(hex: 0xff5f57) : .clear))
+                                .overlay(alignment: .bottom) {
+                                    // A dot under days that have events.
+                                    if !isToday && events.busyDays.contains(day) {
+                                        Circle().fill(Color(hex: 0xff5f57)).frame(width: 3.5 * s, height: 3.5 * s)
+                                            .offset(y: 3 * s)
+                                    }
+                                }
                         } else {
                             Color.clear.frame(height: 22 * s)
                         }
@@ -278,6 +294,13 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var cpu = 0.0
     @Published private(set) var memory = 0.0
     @Published private(set) var battery: Battery?
+    @Published private(set) var downRate = 0.0
+    @Published private(set) var upRate = 0.0
+    @Published private(set) var diskFree: Int64 = 0
+    @Published private(set) var diskTotal: Int64 = 0
+    private var lastNet: [String: (rx: UInt32, tx: UInt32)] = [:]
+    private var lastNetTime: Date?
+    private var tick = 0
 
     private var timer: Timer?
     private var lastTicks: (busy: UInt64, total: UInt64)?
@@ -295,6 +318,7 @@ final class SystemMonitor: ObservableObject {
             timer?.invalidate()
             timer = nil
             lastTicks = nil
+            lastNetTime = nil
         }
     }
 
@@ -308,6 +332,57 @@ final class SystemMonitor: ObservableObject {
         if let m = Self.memoryUsed() { memory = m }
         let b = Self.readBattery()
         if b != battery { battery = b }
+        sampleNetwork()
+        if tick % 15 == 0 { sampleDisk() }
+        tick += 1
+    }
+
+    private func sampleNetwork() {
+        let now = Date()
+        let counters = Self.interfaceCounters()
+        if let last = lastNetTime {
+            let dt = now.timeIntervalSince(last)
+            var rx: UInt64 = 0, tx: UInt64 = 0
+            for (name, c) in counters {
+                guard let old = lastNet[name] else { continue }
+                rx += UInt64(c.rx &- old.rx) // counters are 32-bit and wrap
+                tx += UInt64(c.tx &- old.tx)
+            }
+            if dt > 0 {
+                downRate = Double(rx) / dt
+                upRate = Double(tx) / dt
+            }
+        }
+        lastNet = counters
+        lastNetTime = now
+    }
+
+    private func sampleDisk() {
+        let values = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey,
+        ])
+        diskFree = values?.volumeAvailableCapacityForImportantUsage ?? 0
+        diskTotal = Int64(values?.volumeTotalCapacity ?? 0)
+    }
+
+    private static func interfaceCounters() -> [String: (rx: UInt32, tx: UInt32)] {
+        var result: [String: (rx: UInt32, tx: UInt32)] = [:]
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0 else { return result }
+        defer { freeifaddrs(head) }
+        var cursor = head
+        while let ifa = cursor {
+            let entry = ifa.pointee
+            if let addr = entry.ifa_addr, addr.pointee.sa_family == UInt8(AF_LINK), let data = entry.ifa_data {
+                let name = String(cString: entry.ifa_name)
+                if !name.hasPrefix("lo") {
+                    let d = data.assumingMemoryBound(to: if_data.self).pointee
+                    result[name] = (d.ifi_ibytes, d.ifi_obytes)
+                }
+            }
+            cursor = entry.ifa_next
+        }
+        return result
     }
 
     private static func cpuTicks() -> (busy: UInt64, total: UInt64)? {

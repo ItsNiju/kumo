@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 enum WidgetKind: String, CaseIterable, Identifiable {
-    case clock, calendar, nowPlaying, battery, system
+    case clock, calendar, upNext, weather, nowPlaying, music, worldClock, countdown, note
+    case battery, system, network, storage
 
     var id: String { rawValue }
 
@@ -10,9 +11,17 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         switch self {
         case .clock: "Clock"
         case .calendar: "Calendar"
+        case .upNext: "Up Next (today's events)"
+        case .weather: "Weather"
         case .nowPlaying: "Wallpaper controls"
+        case .music: "Music"
+        case .worldClock: "World clock"
+        case .countdown: "Countdown"
+        case .note: "Sticky note"
         case .battery: "Battery"
         case .system: "CPU and memory"
+        case .network: "Network speed"
+        case .storage: "Storage"
         }
     }
 
@@ -20,9 +29,17 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         switch self {
         case .clock: "clock.fill"
         case .calendar: "calendar"
+        case .upNext: "list.bullet.rectangle.fill"
+        case .weather: "cloud.sun.fill"
         case .nowPlaying: "sparkles.tv.fill"
+        case .music: "music.note"
+        case .worldClock: "globe"
+        case .countdown: "hourglass"
+        case .note: "note.text"
         case .battery: "battery.75percent"
         case .system: "cpu.fill"
+        case .network: "network"
+        case .storage: "internaldrive.fill"
         }
     }
 
@@ -34,9 +51,17 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         switch self {
         case .clock: CGSize(width: 320, height: 150)
         case .calendar: CGSize(width: 230, height: 230)
+        case .upNext: CGSize(width: 320, height: 230)
+        case .weather: CGSize(width: 230, height: 150)
         case .nowPlaying: CGSize(width: 320, height: 110)
+        case .music: CGSize(width: 320, height: 110)
+        case .worldClock: CGSize(width: 320, height: 170)
+        case .countdown: CGSize(width: 230, height: 150)
+        case .note: CGSize(width: 230, height: 230)
         case .battery: CGSize(width: 150, height: 150)
         case .system: CGSize(width: 230, height: 150)
+        case .network: CGSize(width: 230, height: 110)
+        case .storage: CGSize(width: 230, height: 110)
         }
     }
 }
@@ -87,7 +112,7 @@ extension Settings {
             clockSeconds: false,
         ]
         for kind in WidgetKind.allCases {
-            defaults[kind.enabledKey] = (kind == .clock || kind == .calendar || kind == .nowPlaying)
+            defaults[kind.enabledKey] = [.clock, .calendar, .upNext, .nowPlaying].contains(kind)
         }
         UserDefaults.standard.register(defaults: defaults)
     }
@@ -125,8 +150,11 @@ final class WidgetManager: ObservableObject {
                 window.close()
             }
         }
-        SystemMonitor.shared.setRunning(on && (d.bool(forKey: WidgetKind.system.enabledKey)
-                                                || d.bool(forKey: WidgetKind.battery.enabledKey)))
+        func shown(_ kinds: WidgetKind...) -> Bool { on && kinds.contains { d.bool(forKey: $0.enabledKey) } }
+        SystemMonitor.shared.setRunning(shown(.system, .battery, .network, .storage))
+        EventsStore.shared.setActive(shown(.calendar, .upNext))
+        WeatherStore.shared.setRunning(shown(.weather))
+        if shown(.music) { MusicStore.shared.start() }
     }
 
     func resetPositions() {
@@ -151,17 +179,25 @@ final class WidgetManager: ObservableObject {
         window.setFrameOrigin(defaultOrigin(for: window.kind, size: size))
     }
 
-    /// Stacks widgets down the left side of the main display (desktop icons live on the right).
+    /// Stacks widgets in columns from the top left of the main display (desktop icons live on the right).
     private func defaultOrigin(for kind: WidgetKind, size: CGSize) -> NSPoint {
         guard let screen = NSScreen.screens.first else { return .zero }
         let area = screen.visibleFrame
         let scale = WidgetWindow.currentScale
         let gap: CGFloat = 16
+        var x = area.minX + 32
         var top = area.maxY - 32
-        for k in WidgetKind.allCases {
-            let h = k.baseSize.height * scale
-            if k == kind { return NSPoint(x: area.minX + 32, y: top - h) }
-            if UserDefaults.standard.bool(forKey: k.enabledKey) { top -= h + gap }
+        var columnWidth: CGFloat = 0
+        for k in WidgetKind.allCases where k == kind || UserDefaults.standard.bool(forKey: k.enabledKey) {
+            let w = k.baseSize.width * scale, h = k.baseSize.height * scale
+            if top - h < area.minY + 16, columnWidth > 0 {
+                x += columnWidth + gap
+                top = area.maxY - 32
+                columnWidth = 0
+            }
+            if k == kind { return NSPoint(x: x, y: top - h) }
+            top -= h + gap
+            columnWidth = max(columnWidth, w)
         }
         return NSPoint(x: area.minX + 32, y: area.minY + 32)
     }
@@ -194,7 +230,8 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
         delegate = self
     }
 
-    override var canBecomeKey: Bool { false }
+    /// Only the sticky note takes typing.
+    override var canBecomeKey: Bool { kind == .note }
     override var canBecomeMain: Bool { false }
 
     func windowDidMove(_ notification: Notification) {
