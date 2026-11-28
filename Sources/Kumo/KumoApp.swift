@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppPresence.applyDockIcon()
         WallpaperEngine.shared.start()
+        WidgetManager.shared.start()
         Updater.shared.start()
         if UserDefaults.standard.bool(forKey: Settings.openWindowAtLaunch) {
             NSApp.activate()
@@ -93,11 +94,21 @@ struct MenuContent: View {
         }
 
         Divider()
+        WidgetsMenuItem()
         Button("Update Lock Screen Picture") { engine.syncLockScreen() }
         UpdateMenuItem()
         Divider()
         Button("Quit Kumo") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
+    }
+}
+
+struct WidgetsMenuItem: View {
+    @AppStorage(Settings.widgetsEnabled) private var on = false
+
+    var body: some View {
+        Toggle("Desktop Widgets", isOn: $on)
+            .onChange(of: on) { WidgetManager.shared.refresh() }
     }
 }
 

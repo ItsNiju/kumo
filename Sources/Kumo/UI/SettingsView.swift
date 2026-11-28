@@ -4,6 +4,7 @@ import SwiftUI
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general = "General"
     case wallpaper = "Wallpaper"
+    case widgets = "Widgets"
     case performance = "Performance"
     case lockScreen = "Lock Screen"
     case downloads = "Downloads & Storage"
@@ -15,6 +16,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape.fill"
         case .wallpaper: "photo.fill.on.rectangle.fill"
+        case .widgets: "square.grid.2x2.fill"
         case .performance: "bolt.fill"
         case .lockScreen: "lock.fill"
         case .downloads: "arrow.down.circle.fill"
@@ -26,6 +28,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: .gray
         case .wallpaper: Color(hex: 0x8b6cff)
+        case .widgets: Color(hex: 0x14b8a6)
         case .performance: .orange
         case .lockScreen: Color(hex: 0x2f7bff)
         case .downloads: .green
@@ -83,6 +86,7 @@ struct SettingsView: View {
                     switch pane {
                     case .general: GeneralPane()
                     case .wallpaper: WallpaperPane()
+                    case .widgets: WidgetsPane()
                     case .performance: PerformancePane()
                     case .lockScreen: LockScreenPane()
                     case .downloads: DownloadsPane()
@@ -265,6 +269,98 @@ private struct WallpaperPane: View {
         .onChange(of: frameRate) { engine.reloadContent() }
         .onChange(of: displays) { engine.refreshDisplays() }
         .onChange(of: rotateMinutes) { engine.rescheduleRotation() }
+    }
+}
+
+// MARK: - Widgets
+
+private struct WidgetsPane: View {
+    @AppStorage(Settings.widgetsEnabled) private var enabled = false
+    @AppStorage(Settings.widgetStyle) private var style = WidgetStyle.glass.rawValue
+    @AppStorage(Settings.widgetSize) private var size = WidgetSize.medium.rawValue
+    @AppStorage(Settings.widgetTint) private var tint = 0
+    @AppStorage(Settings.widgetsLocked) private var locked = false
+    @AppStorage(Settings.clock24h) private var use24h = false
+    @AppStorage(Settings.clockSeconds) private var seconds = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show widgets on the desktop", isOn: $enabled)
+            } footer: {
+                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it.")
+            }
+
+            Section("Widgets") {
+                ForEach(WidgetKind.allCases) { kind in
+                    WidgetToggle(kind: kind)
+                }
+            }
+            .disabled(!enabled)
+
+            Section {
+                Picker("Style", selection: $style) {
+                    ForEach(WidgetStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Picker("Size", selection: $size) {
+                    ForEach(WidgetSize.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                LabeledContent("Tint") {
+                    HStack(spacing: 8) {
+                        ForEach(WidgetTint.allCases) { t in
+                            Button { tint = t.rawValue } label: {
+                                Circle()
+                                    .fill(t == .none ? AnyShapeStyle(Color.white.opacity(0.15)) : AnyShapeStyle(t.swatch))
+                                    .frame(width: 20, height: 20)
+                                    .overlay(Circle().strokeBorder(.white, lineWidth: tint == t.rawValue ? 2 : 0))
+                            }
+                            .buttonStyle(.plain)
+                            .help(t.title)
+                        }
+                    }
+                }
+                .disabled(style == WidgetStyle.minimal.rawValue)
+                Toggle("Lock widgets in place", isOn: $locked)
+                Button("Reset Positions") { WidgetManager.shared.resetPositions() }
+            } header: {
+                Text("Look")
+            } footer: {
+                Text(liquidGlassNote)
+            }
+            .disabled(!enabled)
+
+            Section("Clock") {
+                Toggle("24-hour time", isOn: $use24h)
+                Toggle("Show seconds", isOn: $seconds)
+            }
+            .disabled(!enabled)
+        }
+        .onChange(of: enabled) { WidgetManager.shared.refresh() }
+        .onChange(of: style) { WidgetManager.shared.refresh() }
+        .onChange(of: size) { WidgetManager.shared.refresh() }
+        .onChange(of: tint) { WidgetManager.shared.refresh() }
+    }
+
+    private var liquidGlassNote: String {
+        if #available(macOS 26.0, *) {
+            return "Liquid Glass and Clear Glass use the system glass material, which refracts your live wallpaper."
+        }
+        return "Liquid Glass needs macOS 26 or later. On this Mac it falls back to Frosted."
+    }
+}
+
+private struct WidgetToggle: View {
+    let kind: WidgetKind
+    @AppStorage private var on: Bool
+
+    init(kind: WidgetKind) {
+        self.kind = kind
+        _on = AppStorage(wrappedValue: false, kind.enabledKey)
+    }
+
+    var body: some View {
+        Toggle(isOn: $on) { Label(kind.title, systemImage: kind.icon) }
+            .onChange(of: on) { WidgetManager.shared.refresh() }
     }
 }
 

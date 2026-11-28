@@ -64,6 +64,7 @@ enum Settings {
             showDockIcon: false,
             openWindowAtLaunch: true,
         ])
+        registerWidgetDefaults()
     }
 
     static var currentScaling: Scaling {

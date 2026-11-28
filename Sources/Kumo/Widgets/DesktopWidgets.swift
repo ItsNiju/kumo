@@ -1,0 +1,302 @@
+import AppKit
+import SwiftUI
+
+enum WidgetKind: String, CaseIterable, Identifiable {
+    case clock, calendar, nowPlaying, battery, system
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .clock: "Clock"
+        case .calendar: "Calendar"
+        case .nowPlaying: "Wallpaper controls"
+        case .battery: "Battery"
+        case .system: "CPU and memory"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .clock: "clock.fill"
+        case .calendar: "calendar"
+        case .nowPlaying: "sparkles.tv.fill"
+        case .battery: "battery.75percent"
+        case .system: "cpu.fill"
+        }
+    }
+
+    var enabledKey: String { "widget.\(rawValue).enabled" }
+    var originKey: String { "widget.\(rawValue).origin" }
+
+    /// Size at the Medium scale.
+    var baseSize: CGSize {
+        switch self {
+        case .clock: CGSize(width: 320, height: 150)
+        case .calendar: CGSize(width: 230, height: 230)
+        case .nowPlaying: CGSize(width: 320, height: 110)
+        case .battery: CGSize(width: 150, height: 150)
+        case .system: CGSize(width: 230, height: 150)
+        }
+    }
+}
+
+enum WidgetStyle: String, CaseIterable, Identifiable {
+    case glass, clearGlass, frosted, minimal
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .glass: "Liquid Glass"
+        case .clearGlass: "Clear Glass"
+        case .frosted: "Frosted"
+        case .minimal: "No background"
+        }
+    }
+}
+
+enum WidgetSize: String, CaseIterable, Identifiable {
+    case small, medium, large
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var scale: CGFloat {
+        switch self {
+        case .small: 0.82
+        case .medium: 1
+        case .large: 1.25
+        }
+    }
+}
+
+extension Settings {
+    static let widgetsEnabled = "widgetsEnabled"
+    static let widgetStyle = "widgetStyle"
+    static let widgetSize = "widgetSize"
+    static let widgetsLocked = "widgetsLocked"
+    static let widgetTint = "widgetTint"
+    static let clock24h = "clock24h"
+    static let clockSeconds = "clockSeconds"
+
+    static func registerWidgetDefaults() {
+        var defaults: [String: Any] = [
+            widgetsEnabled: false,
+            widgetStyle: WidgetStyle.glass.rawValue,
+            widgetSize: WidgetSize.medium.rawValue,
+            widgetsLocked: false,
+            widgetTint: 0,
+            clock24h: false,
+            clockSeconds: false,
+        ]
+        for kind in WidgetKind.allCases {
+            defaults[kind.enabledKey] = (kind == .clock || kind == .calendar || kind == .nowPlaying)
+        }
+        UserDefaults.standard.register(defaults: defaults)
+    }
+}
+
+/// Owns one small window per enabled widget, on the main display.
+@MainActor
+final class WidgetManager: ObservableObject {
+    static let shared = WidgetManager()
+
+    private var windows: [WidgetKind: WidgetWindow] = [:]
+    private var observers: [NSObjectProtocol] = []
+
+    func start() {
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                        object: nil, queue: .main) { _ in
+            Task { @MainActor in WidgetManager.shared.clampAll() }
+        })
+        refresh()
+    }
+
+    /// Shows, hides and restyles widgets to match Settings.
+    func refresh() {
+        let d = UserDefaults.standard
+        let on = d.bool(forKey: Settings.widgetsEnabled)
+        for kind in WidgetKind.allCases {
+            if on && d.bool(forKey: kind.enabledKey) {
+                let window = windows[kind] ?? WidgetWindow(kind: kind)
+                windows[kind] = window
+                window.build()
+                place(window)
+                window.orderFront(nil)
+            } else if let window = windows.removeValue(forKey: kind) {
+                window.close()
+            }
+        }
+        SystemMonitor.shared.setRunning(on && (d.bool(forKey: WidgetKind.system.enabledKey)
+                                                || d.bool(forKey: WidgetKind.battery.enabledKey)))
+    }
+
+    func resetPositions() {
+        for kind in WidgetKind.allCases { UserDefaults.standard.removeObject(forKey: kind.originKey) }
+        refresh()
+    }
+
+    func didMove(_ window: WidgetWindow) {
+        UserDefaults.standard.set(NSStringFromPoint(window.frame.origin), forKey: window.kind.originKey)
+    }
+
+    private func place(_ window: WidgetWindow) {
+        let size = window.frame.size
+        if let saved = UserDefaults.standard.string(forKey: window.kind.originKey) {
+            let origin = NSPointFromString(saved)
+            let frame = NSRect(origin: origin, size: size)
+            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+                window.setFrameOrigin(origin)
+                return
+            }
+        }
+        window.setFrameOrigin(defaultOrigin(for: window.kind, size: size))
+    }
+
+    /// Stacks widgets down the left side of the main display (desktop icons live on the right).
+    private func defaultOrigin(for kind: WidgetKind, size: CGSize) -> NSPoint {
+        guard let screen = NSScreen.screens.first else { return .zero }
+        let area = screen.visibleFrame
+        let scale = WidgetWindow.currentScale
+        let gap: CGFloat = 16
+        var top = area.maxY - 32
+        for k in WidgetKind.allCases {
+            let h = k.baseSize.height * scale
+            if k == kind { return NSPoint(x: area.minX + 32, y: top - h) }
+            if UserDefaults.standard.bool(forKey: k.enabledKey) { top -= h + gap }
+        }
+        return NSPoint(x: area.minX + 32, y: area.minY + 32)
+    }
+
+    private func clampAll() {
+        for window in windows.values { place(window) }
+    }
+}
+
+/// A small borderless panel just above the desktop icons and below every app window.
+final class WidgetWindow: NSPanel, NSWindowDelegate {
+    let kind: WidgetKind
+
+    static var currentScale: CGFloat {
+        (WidgetSize(rawValue: UserDefaults.standard.string(forKey: Settings.widgetSize) ?? "") ?? .medium).scale
+    }
+
+    init(kind: WidgetKind) {
+        self.kind = kind
+        super.init(contentRect: NSRect(origin: .zero, size: kind.baseSize),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        isOpaque = false
+        backgroundColor = .clear
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        animationBehavior = .none
+        appearance = NSAppearance(named: .darkAqua)
+        delegate = self
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    func windowDidMove(_ notification: Notification) {
+        MainActor.assumeIsolated { WidgetManager.shared.didMove(self) }
+    }
+
+    @MainActor
+    func build() {
+        let d = UserDefaults.standard
+        let style = WidgetStyle(rawValue: d.string(forKey: Settings.widgetStyle) ?? "") ?? .glass
+        let scale = Self.currentScale
+        let size = CGSize(width: kind.baseSize.width * scale, height: kind.baseSize.height * scale)
+        let radius = 26 * scale
+        let tint = WidgetTint(rawValue: d.integer(forKey: Settings.widgetTint)) ?? .none
+        let rect = NSRect(origin: .zero, size: size)
+
+        let host = NSHostingView(rootView: WidgetContent(kind: kind, scale: scale, style: style)
+            .environmentObject(WallpaperEngine.shared))
+        host.sizingOptions = []
+        host.frame = rect
+        host.autoresizingMask = [.width, .height]
+
+        hasShadow = style == .frosted
+        let root: NSView
+        switch style {
+        case .glass, .clearGlass:
+            if #available(macOS 26.0, *) {
+                let glass = NSGlassEffectView(frame: rect)
+                glass.cornerRadius = radius
+                glass.style = style == .clearGlass ? .clear : .regular
+                glass.tintColor = tint.color
+                glass.contentView = host
+                root = glass
+            } else {
+                root = Self.frosted(rect, radius: radius, host: host, tint: tint)
+                hasShadow = true
+            }
+        case .frosted:
+            root = Self.frosted(rect, radius: radius, host: host, tint: tint)
+        case .minimal:
+            root = host
+        }
+        contentView = root
+        setContentSize(size)
+    }
+
+    private static func frosted(_ rect: NSRect, radius: CGFloat, host: NSView, tint: WidgetTint) -> NSView {
+        let fx = NSVisualEffectView(frame: rect)
+        fx.material = .hudWindow
+        fx.blendingMode = .behindWindow
+        fx.state = .active
+        fx.maskImage = NSImage(size: rect.size, flipped: false) { r in
+            NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        if let color = tint.color {
+            let overlay = NSView(frame: rect)
+            overlay.wantsLayer = true
+            overlay.layer?.backgroundColor = color.cgColor
+            overlay.autoresizingMask = [.width, .height]
+            fx.addSubview(overlay)
+        }
+        fx.addSubview(host)
+        return fx
+    }
+}
+
+enum WidgetTint: Int, CaseIterable, Identifiable {
+    case none, blue, purple, pink, orange, green
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .blue: "Blue"
+        case .purple: "Purple"
+        case .pink: "Pink"
+        case .orange: "Orange"
+        case .green: "Green"
+        }
+    }
+    var swatch: Color {
+        switch self {
+        case .none: .gray
+        case .blue: Color(hex: 0x2f7bff)
+        case .purple: Color(hex: 0x8b6cff)
+        case .pink: Color(hex: 0xff5fa2)
+        case .orange: Color(hex: 0xff9f43)
+        case .green: Color(hex: 0x2ed47a)
+        }
+    }
+    var color: NSColor? { self == .none ? nil : NSColor(swatch).withAlphaComponent(0.28) }
+}
+
+/// Drags the widget's window. Placed behind the content, so buttons keep working.
+struct WidgetDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            guard !UserDefaults.standard.bool(forKey: Settings.widgetsLocked) else { return }
+            window?.performDrag(with: event)
+        }
+    }
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ nsView: DragView, context: Context) {}
+}

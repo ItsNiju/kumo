@@ -25,6 +25,7 @@
 
 - **MotionBGs browser** with a featured hero, carousels, search and topic chips (Anime, Games, Japan, Space and more). Hover any card to preview it, then click **Download & Set** in 4K or HD.
 - **Live lock screen (macOS 26+)**. Video wallpapers are also handed to macOS as a native Aerial, so the system itself plays them live on your lock screen and as you unlock.
+- **Desktop widgets** in Liquid Glass: clock, calendar, wallpaper controls, battery, and CPU and memory. Drag them anywhere. Pick Liquid Glass, Clear Glass, Frosted or no background, three sizes and a tint.
 - **Bring your own** MP4, MOV, GIF or image files. Drag them onto the window.
 - **Battery friendly**: pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and optionally on battery or in Low Power Mode.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
@@ -92,6 +93,7 @@ Sources/Kumo/
                      video/GIF playback, lock screen still (SystemWallpaper),
                      live lock screen (NativeAerial), auto-updater (Updater)
   Online/            MotionBGs client (listing, search, paging) and download store
+  Widgets/           Desktop widgets (glass windows, clock, calendar, battery, system stats)
   UI/                Top bar and tabs, Home, Explore, Library, shared cards, Settings
 Resources/           Info.plist and the app icon
 scripts/             release.sh, make_icon.swift
