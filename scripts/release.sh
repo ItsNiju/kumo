@@ -28,7 +28,7 @@ rm -f build/Kumo.zip build/Kumo.zip.sha256
 ditto -c -k --sequesterRsrc --keepParent build/Kumo.app build/Kumo.zip
 (cd build && shasum -a 256 Kumo.zip > Kumo.zip.sha256)
 
-git tag "$TAG"
+git tag -a "$TAG" -m "Kumo $VERSION"
 git push
 git push origin "$TAG"
 gh release create "$TAG" build/Kumo.zip build/Kumo.zip.sha256 --title "Kumo $VERSION" --notes "$NOTES"
