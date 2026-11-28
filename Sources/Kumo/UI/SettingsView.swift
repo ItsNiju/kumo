@@ -279,6 +279,7 @@ private struct WidgetsPane: View {
     @AppStorage(Settings.widgetStyle) private var style = WidgetStyle.glass.rawValue
     @AppStorage(Settings.widgetSize) private var size = WidgetSize.medium.rawValue
     @AppStorage(Settings.widgetTint) private var tint = 0
+    @AppStorage(Settings.widgetAccent) private var accent = WidgetAccent.standard.rawValue
     @AppStorage(Settings.widgetsLocked) private var locked = false
     @AppStorage(Settings.clock24h) private var use24h = false
     @AppStorage(Settings.clockSeconds) private var seconds = false
@@ -308,7 +309,7 @@ private struct WidgetsPane: View {
             Section {
                 Toggle("Show widgets on the desktop", isOn: $enabled)
             } footer: {
-                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it, and right-click one to give it its own style, tint and size. Click the sticky note to type in it.")
+                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it, and right-click one to give it its own style, tint, size and accent color. The accent color is used for the calendar's month and today, headers and the music progress bar. Click the sticky note to type in it.")
             }
 
             Section("Widgets") {
@@ -342,6 +343,27 @@ private struct WidgetsPane: View {
                     }
                 }
                 .disabled(style == WidgetStyle.minimal.rawValue)
+                LabeledContent("Accent color") {
+                    HStack(spacing: 8) {
+                        ForEach(WidgetAccent.allCases) { a in
+                            Button { accent = a.rawValue } label: {
+                                Circle()
+                                    .fill(a == .wallpaper ? AnyShapeStyle(AngularGradient(colors: [.pink, .orange, .yellow, .green, .blue, .purple, .pink], center: .center))
+                                          : AnyShapeStyle(a.swatch))
+                                    .frame(width: 20, height: 20)
+                                    .overlay {
+                                        if a == .standard {
+                                            Image(systemName: "circle.lefthalf.filled").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(Circle().strokeBorder(a == .white ? Color.gray.opacity(0.5) : .clear, lineWidth: 1))
+                                    .overlay(Circle().inset(by: -3).strokeBorder(Color.accentColor, lineWidth: accent == a.rawValue ? 2 : 0))
+                            }
+                            .buttonStyle(.plain)
+                            .help(a == .standard ? "Standard (each widget's own color)" : a.title)
+                        }
+                    }
+                }
                 Picker("When an app is in front", selection: $focus) {
                     ForEach(WidgetFocus.allCases) { Text($0.title).tag($0.rawValue) }
                 }

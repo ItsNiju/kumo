@@ -137,6 +137,7 @@ extension Settings {
             widgetSize: WidgetSize.medium.rawValue,
             widgetsLocked: false,
             widgetTint: 0,
+            widgetAccent: WidgetAccent.standard.rawValue,
             clock24h: false,
             clockSeconds: false,
             widgetFocus: WidgetFocus.keep.rawValue,
@@ -487,6 +488,17 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
             size.addItem(item(s.title, checked: ownSize == s.rawValue) { d.set(s.rawValue, forKey: self.kind.sizeKey) })
         }
         menu.addItem(submenu("Size", size))
+
+        if kind.hasAccent {
+            let accent = NSMenu()
+            let ownAccent = d.string(forKey: kind.accentKey) ?? ""
+            accent.addItem(item("Default", checked: ownAccent.isEmpty) { d.removeObject(forKey: self.kind.accentKey) })
+            accent.addItem(.separator())
+            for a in WidgetAccent.allCases {
+                accent.addItem(item(a.title, checked: ownAccent == a.rawValue) { d.set(a.rawValue, forKey: self.kind.accentKey) })
+            }
+            menu.addItem(submenu("Accent Color", accent))
+        }
 
         if kind == .music {
             menu.addItem(.separator())

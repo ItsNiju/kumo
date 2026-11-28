@@ -7,6 +7,8 @@ struct WidgetContent: View {
     let kind: WidgetKind
     let scale: CGFloat
     let style: WidgetStyle
+    @ObservedObject private var widgets = WidgetManager.shared
+    @AppStorage(Settings.widgetAccent) private var globalAccent = WidgetAccent.standard.rawValue
 
     var body: some View {
         Group {
@@ -35,6 +37,14 @@ struct WidgetContent: View {
         // Without a background the text needs a shadow to read on bright wallpapers.
         .shadow(color: .black.opacity(style == .minimal ? 0.55 : 0.18), radius: style == .minimal ? 6 : 2, y: 1)
         .environment(\.colorScheme, .dark)
+        .environment(\.widgetAccent, accent)
+    }
+
+    private var accent: Color? {
+        // Read the wallpaper color and global setting here so changes redraw the widget.
+        _ = widgets.wallpaperColor
+        _ = globalAccent
+        return kind.accent.resolved
     }
 }
 
@@ -44,13 +54,15 @@ private struct ClockWidget: View {
     let s: CGFloat
     @AppStorage(Settings.clock24h) private var use24h = false
     @AppStorage(Settings.clockSeconds) private var seconds = false
+    @Environment(\.widgetAccent) private var accent
 
     var body: some View {
         TimelineView(.periodic(from: Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now, by: seconds ? 1 : 60)) { context in
             VStack(alignment: .leading, spacing: 2 * s) {
                 Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                     .font(.system(size: 15 * s, weight: .semibold))
-                    .opacity(0.8)
+                    .foregroundStyle(accent ?? .white)
+                    .opacity(accent == nil ? 0.8 : 1)
                 HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
                     Text(time(context.date))
                         .font(.system(size: 64 * s, weight: .semibold, design: .rounded))
@@ -86,6 +98,8 @@ private struct ClockWidget: View {
 private struct CalendarWidget: View {
     let s: CGFloat
     @ObservedObject private var events = EventsStore.shared
+    @Environment(\.widgetAccent) private var chosen
+    private var accent: Color { chosen ?? Color(hex: 0xff5f57) }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -95,7 +109,7 @@ private struct CalendarWidget: View {
             VStack(alignment: .leading, spacing: 8 * s) {
                 Text(today.formatted(.dateTime.month(.wide)).uppercased())
                     .font(.system(size: 13 * s, weight: .heavy))
-                    .foregroundStyle(Color(hex: 0xff5f57))
+                    .foregroundStyle(accent)
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
                 LazyVGrid(columns: columns, spacing: 4 * s) {
                     ForEach(Array(weekdaySymbols(cal).enumerated()), id: \.offset) { _, sym in
@@ -108,11 +122,12 @@ private struct CalendarWidget: View {
                                 .font(.system(size: 11.5 * s, weight: isToday ? .bold : .medium))
                                 .monospacedDigit()
                                 .frame(width: 22 * s, height: 22 * s)
-                                .background(Circle().fill(isToday ? Color(hex: 0xff5f57) : .clear))
+                                .foregroundStyle(isToday && accent.isLight ? Color.black : Color.white)
+                                .background(Circle().fill(isToday ? accent : .clear))
                                 .overlay(alignment: .bottom) {
                                     // A dot under days that have events.
                                     if !isToday && events.busyDays.contains(day) {
-                                        Circle().fill(Color(hex: 0xff5f57)).frame(width: 3.5 * s, height: 3.5 * s)
+                                        Circle().fill(accent).frame(width: 3.5 * s, height: 3.5 * s)
                                             .offset(y: 3 * s)
                                     }
                                 }

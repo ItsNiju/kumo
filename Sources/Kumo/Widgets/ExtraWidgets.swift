@@ -108,11 +108,12 @@ final class RemindersStore: ObservableObject {
 struct RemindersWidget: View {
     let s: CGFloat
     @ObservedObject private var reminders = RemindersStore.shared
+    @Environment(\.widgetAccent) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9 * s) {
             HStack {
-                Text("REMINDERS").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(Color(hex: 0xff9f0a))
+                Text("REMINDERS").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(accent ?? Color(hex: 0xff9f0a))
                 Spacer()
                 if reminders.authorized {
                     Text("\(reminders.total)").font(.system(size: 18 * s, weight: .bold, design: .rounded))

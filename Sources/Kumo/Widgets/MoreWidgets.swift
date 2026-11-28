@@ -9,12 +9,13 @@ private let calendarRed = Color(hex: 0xff5f57)
 struct UpNextWidget: View {
     let s: CGFloat
     @ObservedObject private var events = EventsStore.shared
+    @Environment(\.widgetAccent) private var accent
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             VStack(alignment: .leading, spacing: 10 * s) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("UP NEXT").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(calendarRed)
+                    Text("UP NEXT").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(accent ?? calendarRed)
                     Spacer()
                     Text(context.date.formatted(.dateTime.weekday(.abbreviated).day()))
                         .font(.system(size: 12 * s, weight: .semibold)).opacity(0.6)
@@ -154,10 +155,12 @@ struct MusicWidget: View {
     @ObservedObject private var widgets = WidgetManager.shared
     @AppStorage(Settings.musicLayout) private var layout = MusicLayout.compact.rawValue
     @AppStorage(Settings.musicProgress) private var showProgress = true
+    @Environment(\.widgetAccent) private var chosen
 
     /// Progress color follows the album art (or wallpaper), like Apple Music's lock screen.
     private var accent: Color {
-        Color(nsColor: (widgets.artworkColor ?? widgets.wallpaperColor ?? .white).blended(withFraction: 0.35, of: .white) ?? .white)
+        if let chosen { return chosen }
+        return Color(nsColor: (widgets.artworkColor ?? widgets.wallpaperColor ?? .white).blended(withFraction: 0.35, of: .white) ?? .white)
     }
 
     var body: some View {
@@ -318,6 +321,7 @@ struct CountdownWidget: View {
     let s: CGFloat
     @AppStorage(Settings.countdownTitle) private var title = "New Year"
     @AppStorage(Settings.countdownDate) private var target = 0.0
+    @Environment(\.widgetAccent) private var accent
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -326,6 +330,7 @@ struct CountdownWidget: View {
             VStack(alignment: .leading, spacing: 4 * s) {
                 Text(title.isEmpty ? "Countdown" : title)
                     .font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
+                    .foregroundStyle(accent ?? .white)
                 Spacer(minLength: 0)
                 if date <= context.date {
                     Text("It's here!").font(.system(size: 34 * s, weight: .bold, design: .rounded))
@@ -358,12 +363,13 @@ struct CountdownWidget: View {
 struct NoteWidget: View {
     let s: CGFloat
     @AppStorage(Settings.noteText) private var text = ""
+    @Environment(\.widgetAccent) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6 * s) {
             Label("Note", systemImage: "note.text")
                 .font(.system(size: 12 * s, weight: .heavy))
-                .foregroundStyle(Color(hex: 0xffd60a))
+                .foregroundStyle(accent ?? Color(hex: 0xffd60a))
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("Click to write…").font(.system(size: 15 * s)).opacity(0.45).padding(.top, 1)
