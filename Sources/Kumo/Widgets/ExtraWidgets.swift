@@ -114,6 +114,7 @@ struct RemindersWidget: View {
         VStack(alignment: .leading, spacing: 9 * s) {
             HStack {
                 Text("REMINDERS").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(accent ?? Color(hex: 0xff9f0a))
+                    .widgetTap("Open Reminders") { WidgetActions.open(app: "com.apple.reminders") }
                 Spacer()
                 if reminders.authorized {
                     Text("\(reminders.total)").font(.system(size: 18 * s, weight: .bold, design: .rounded))
@@ -162,12 +163,14 @@ struct RemindersWidget: View {
             .help("Mark as done")
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.title ?? "Untitled").font(.system(size: 13.5 * s, weight: .semibold)).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let due {
                     Text(dueText(due, timed: item.dueDateComponents?.hour != nil))
                         .font(.system(size: 11 * s, weight: .medium))
                         .foregroundStyle(overdue ? Color.red : Color.white.opacity(0.6))
                 }
             }
+            .widgetTap("Open in Reminders", highlight: true) { WidgetActions.open(app: "com.apple.reminders") }
         }
     }
 
@@ -189,6 +192,7 @@ final class PhotoStore: ObservableObject {
 
     @Published private(set) var image: NSImage?
     @Published private(set) var hasFolder = false
+    @Published private(set) var current: URL?
     private var files: [URL] = []
     private var index = 0
     private var timer: Timer?
@@ -242,6 +246,7 @@ final class PhotoStore: ObservableObject {
     private func show() {
         guard !files.isEmpty else { image = nil; return }
         let url = files[index]
+        current = url
         Task.detached(priority: .utility) {
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
@@ -269,6 +274,9 @@ struct PhotoWidget: View {
                     .clipped()
                     .id(ObjectIdentifier(image))
                     .transition(.opacity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if let url = photos.current { NSWorkspace.shared.open(url) } }
+                    .help("Open photo")
                     .overlay(alignment: .bottomTrailing) {
                         if hover {
                             Button { photos.next() } label: {

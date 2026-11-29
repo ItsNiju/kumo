@@ -11,6 +11,12 @@ struct WidgetContent: View {
     @AppStorage(Settings.widgetAccent) private var globalAccent = WidgetAccent.standard.rawValue
 
     var body: some View {
+        clickable(content)
+            .environment(\.colorScheme, .dark)
+            .environment(\.widgetAccent, accent)
+    }
+
+    private var content: some View {
         Group {
             switch kind {
             case .clock: ClockWidget(s: scale)
@@ -36,8 +42,33 @@ struct WidgetContent: View {
         .foregroundStyle(.white)
         // Without a background the text needs a shadow to read on bright wallpapers.
         .shadow(color: .black.opacity(style == .minimal ? 0.55 : 0.18), radius: style == .minimal ? 6 : 2, y: 1)
-        .environment(\.colorScheme, .dark)
-        .environment(\.widgetAccent, accent)
+    }
+
+    /// Widgets whose whole surface opens something.
+    @ViewBuilder
+    private func clickable(_ view: some View) -> some View {
+        switch kind {
+        case .clock, .worldClock:
+            view.widgetTap("Open Clock") {
+                WidgetActions.open(app: "com.apple.clock",
+                                   fallback: URL(string: "x-apple.systempreferences:com.apple.Date-Time-Settings.extension"))
+            }
+        case .weather:
+            view.widgetTap("Open Weather") {
+                WidgetActions.open(app: "com.apple.weather")
+                Task { await WeatherStore.shared.refresh() }
+            }
+        case .battery:
+            view.widgetTap("Open Battery settings") { WidgetActions.settings("com.apple.Battery-Settings.extension") }
+        case .system:
+            view.widgetTap("Open Activity Monitor") { WidgetActions.open(app: "com.apple.ActivityMonitor") }
+        case .network:
+            view.widgetTap("Open Network settings") { WidgetActions.settings("com.apple.Network-Settings.extension") }
+        case .storage:
+            view.widgetTap("Open Storage settings") { WidgetActions.settings("com.apple.settings.Storage") }
+        default:
+            view
+        }
     }
 
     private var accent: Color? {
@@ -99,17 +130,33 @@ private struct CalendarWidget: View {
     let s: CGFloat
     @ObservedObject private var events = EventsStore.shared
     @Environment(\.widgetAccent) private var chosen
+    @State private var offset = 0 // months away from this one
+    @State private var hover = false
     private var accent: Color { chosen ?? Color(hex: 0xff5f57) }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             let cal = Calendar.current
-            let today = context.date
-            let days = monthDays(for: today, cal)
+            let now = context.date
+            let shown = cal.date(byAdding: .month, value: offset, to: now) ?? now
+            let days = monthDays(for: shown, cal)
+            let busy = offset == 0 ? events.busyDays : events.busyDays(in: shown)
             VStack(alignment: .leading, spacing: 8 * s) {
-                Text(today.formatted(.dateTime.month(.wide)).uppercased())
-                    .font(.system(size: 13 * s, weight: .heavy))
-                    .foregroundStyle(accent)
+                HStack(spacing: 4 * s) {
+                    Text(title(shown, now: now, cal))
+                        .font(.system(size: 13 * s, weight: .heavy))
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                        .widgetTap(offset == 0 ? "Open Calendar" : "Back to this month") {
+                            if offset == 0 { WidgetActions.open(app: "com.apple.iCal") } else { withAnimation { offset = 0 } }
+                        }
+                    Spacer(minLength: 0)
+                    if hover || offset != 0 {
+                        arrow("chevron.left", "Previous month") { offset -= 1 }
+                        arrow("chevron.right", "Next month") { offset += 1 }
+                    }
+                }
+                .frame(height: 16 * s)
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
                 LazyVGrid(columns: columns, spacing: 4 * s) {
                     ForEach(Array(weekdaySymbols(cal).enumerated()), id: \.offset) { _, sym in
@@ -117,7 +164,7 @@ private struct CalendarWidget: View {
                     }
                     ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                         if let day {
-                            let isToday = cal.component(.day, from: today) == day
+                            let isToday = offset == 0 && cal.component(.day, from: now) == day
                             Text("\(day)")
                                 .font(.system(size: 11.5 * s, weight: isToday ? .bold : .medium))
                                 .monospacedDigit()
@@ -126,11 +173,13 @@ private struct CalendarWidget: View {
                                 .background(Circle().fill(isToday ? accent : .clear))
                                 .overlay(alignment: .bottom) {
                                     // A dot under days that have events.
-                                    if !isToday && events.busyDays.contains(day) {
+                                    if !isToday && busy.contains(day) {
                                         Circle().fill(accent).frame(width: 3.5 * s, height: 3.5 * s)
                                             .offset(y: 3 * s)
                                     }
                                 }
+                                .contentShape(Circle())
+                                .onTapGesture { WidgetActions.open(app: "com.apple.iCal") }
                         } else {
                             Color.clear.frame(height: 22 * s)
                         }
@@ -138,6 +187,25 @@ private struct CalendarWidget: View {
                 }
             }
         }
+        .onHover { inside in withAnimation(.easeOut(duration: 0.15)) { hover = inside } }
+    }
+
+    private func title(_ date: Date, now: Date, _ cal: Calendar) -> String {
+        let sameYear = cal.component(.year, from: date) == cal.component(.year, from: now)
+        let text = sameYear ? date.formatted(.dateTime.month(.wide)) : date.formatted(.dateTime.month(.abbreviated).year())
+        return text.uppercased()
+    }
+
+    private func arrow(_ icon: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { action() } } label: {
+            Image(systemName: icon)
+                .font(.system(size: 11 * s, weight: .bold))
+                .frame(width: 20 * s, height: 20 * s)
+                .background(Circle().fill(Color.white.opacity(0.14)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     private func weekdaySymbols(_ cal: Calendar) -> [String] {

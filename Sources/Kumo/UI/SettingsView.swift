@@ -309,7 +309,7 @@ private struct WidgetsPane: View {
             Section {
                 Toggle("Show widgets on the desktop", isOn: $enabled)
             } footer: {
-                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it, and right-click one to give it its own style, tint, size and accent color. The accent color is used for the calendar's month and today, headers and the music progress bar. Click the sticky note to type in it.")
+                Text("Widgets sit on your desktop above the wallpaper and icons, and below your windows. Drag one to move it, click one to open its app (events open in Calendar, calls get a Join button, the calendar flips through months), and right-click one to give it its own style, tint, size and accent color. The accent color is used for the calendar's month and today, headers and the music progress bar. Click the sticky note to type in it.")
             }
 
             Section("Widgets") {

@@ -80,6 +80,13 @@ final class EventsStore: ObservableObject {
                     < (cal.startOfDay(for: max($1.startDate, today)), $1.isAllDay ? 0 : 1, $1.startDate)
             }
 
+        busyDays = busyDays(in: month.start)
+    }
+
+    /// Days of `date`'s month that have at least one event.
+    func busyDays(in date: Date) -> Set<Int> {
+        let cal = Calendar.current
+        guard authorized, let month = cal.dateInterval(of: .month, for: date) else { return [] }
         var days = Set<Int>()
         for event in store.events(matching: store.predicateForEvents(withStart: month.start, end: month.end, calendars: nil)) {
             var day = cal.startOfDay(for: max(event.startDate, month.start))
@@ -90,7 +97,7 @@ final class EventsStore: ObservableObject {
                 day = next
             }
         }
-        busyDays = days
+        return days
     }
 }
 

@@ -53,6 +53,25 @@ final class NowPlaying: ObservableObject {
         _ = Self.sendCommand?(command.rawValue, nil)
     }
 
+    /// Jumps to a position in the current track.
+    func seek(to seconds: Double) {
+        guard Self.setElapsed != nil else { return }
+        Self.setElapsed?(seconds)
+        // Show the new position right away; the next report from the player confirms it.
+        if var t = track {
+            t.elapsed = seconds
+            t.timestamp = Date()
+            track = t
+        }
+    }
+
+    private typealias SetElapsed = @convention(c) (Double) -> Void
+    private static let setElapsed: SetElapsed? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
+              let sym = dlsym(handle, "MRMediaRemoteSetElapsedTime") else { return nil }
+        return unsafeBitCast(sym, to: SetElapsed.self)
+    }()
+
     func openPlayer() {
         guard let pid = track?.pid, let app = NSRunningApplication(processIdentifier: pid) else { return }
         app.activate()

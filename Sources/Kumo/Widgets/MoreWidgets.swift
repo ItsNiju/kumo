@@ -16,6 +16,7 @@ struct UpNextWidget: View {
             VStack(alignment: .leading, spacing: 10 * s) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("UP NEXT").font(.system(size: 12 * s, weight: .heavy)).foregroundStyle(accent ?? calendarRed)
+                        .widgetTap("Open Calendar") { WidgetActions.open(app: "com.apple.iCal") }
                     Spacer()
                     Text(context.date.formatted(.dateTime.weekday(.abbreviated).day()))
                         .font(.system(size: 12 * s, weight: .semibold)).opacity(0.6)
@@ -82,9 +83,35 @@ struct UpNextWidget: View {
                     .opacity(0.62)
                     .lineLimit(1)
             }
+            Spacer(minLength: 0)
+            if let link = WidgetActions.meetingLink(event) {
+                joinButton(link, soon: event.startDate.timeIntervalSince(now) < 15 * 60)
+            }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { openCalendar() }
+        .widgetTap("Show in Calendar", highlight: true) { WidgetActions.show(event) }
+    }
+
+    /// Joins the video call. It's a full button once the event is about to start.
+    private func joinButton(_ link: URL, soon: Bool) -> some View {
+        Button { NSWorkspace.shared.open(link) } label: {
+            Group {
+                if soon {
+                    Label("Join", systemImage: "video.fill")
+                        .font(.system(size: 11.5 * s, weight: .bold))
+                        .padding(.horizontal, 10 * s).padding(.vertical, 6 * s)
+                        .background(Capsule().fill(accent ?? Color(hex: 0x30d158)))
+                        .foregroundStyle((accent ?? Color(hex: 0x30d158)).isLight ? Color.black : Color.white)
+                } else {
+                    Image(systemName: "video.fill")
+                        .font(.system(size: 11 * s, weight: .semibold))
+                        .frame(width: 26 * s, height: 26 * s)
+                        .background(Circle().fill(Color.white.opacity(0.14)))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Join call")
     }
 
     private func when(_ event: EKEvent, now: Date) -> String {
@@ -98,12 +125,6 @@ struct UpNextWidget: View {
         let minutes = Int(event.startDate.timeIntervalSince(now) / 60)
         if minutes < 60 { return "In \(max(1, minutes)) min · \(start)" }
         return "\(prefix)\(start) to \(end)"
-    }
-
-    private func openCalendar() {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
-            NSWorkspace.shared.openApplication(at: url, configuration: .init())
-        }
     }
 }
 
@@ -233,8 +254,15 @@ struct MusicWidget: View {
                             Capsule().fill(accent)
                                 .frame(width: geo.size.width * min(1, pos / duration))
                         }
+                        .frame(height: 4 * s)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { point in
+                            np.seek(to: duration * min(1, max(0, point.x / geo.size.width)))
+                        }
+                        .help("Click to jump")
                     }
-                    .frame(height: 4 * s)
+                    .frame(height: 12 * s)
                     Text(clock(duration))
                 }
                 .font(.system(size: 9.5 * s, weight: .semibold).monospacedDigit())
