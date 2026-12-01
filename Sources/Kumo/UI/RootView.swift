@@ -216,10 +216,11 @@ struct TopBar: View {
 /// Shows up in the top bar only while an update is downloading or ready to install.
 struct UpdatePill: View {
     @ObservedObject private var updater = Updater.shared
+    @State private var showingNotes = false
 
     var body: some View {
         if let release = updater.readyRelease {
-            Button { updater.installAndRelaunch() } label: {
+            Button { showingNotes = true } label: {
                 Label("Restart to update · \(release.version)", systemImage: "arrow.down.circle.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.black)
@@ -228,6 +229,25 @@ struct UpdatePill: View {
             }
             .buttonStyle(.plain)
             .help(release.notes.isEmpty ? "A new version of Kumo is ready" : release.notes)
+            .popover(isPresented: $showingNotes, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Kumo \(release.version) is ready")
+                        .font(.headline)
+                    ReleaseNotesView(notes: release.notes)
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { showingNotes = false }
+                            .keyboardShortcut(.cancelAction)
+                        Button("Restart to Update") {
+                            showingNotes = false
+                            updater.installAndRelaunch()
+                        }
+                        .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(16)
+                .frame(width: 380)
+            }
         } else if case .downloading(let version, let progress) = updater.state {
             HStack(spacing: 8) {
                 ProgressView(value: progress).progressViewStyle(.circular).controlSize(.small)

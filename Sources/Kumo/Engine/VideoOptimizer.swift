@@ -5,13 +5,14 @@ import AVFoundation
 /// biggest energy saving for a live wallpaper, so Kumo makes a one-time copy that matches
 /// the display instead of decoding a 4K file for a smaller screen.
 enum VideoQuality: String, CaseIterable, Identifiable {
-    case original, display, light
+    case original, display, light, hd720
     var id: String { rawValue }
     var title: String {
         switch self {
         case .original: "Original file"
         case .display: "Match display (recommended)"
-        case .light: "1080p (lightest)"
+        case .light: "1080p"
+        case .hd720: "720p"
         }
     }
 }
@@ -63,6 +64,8 @@ struct VideoSpec: Equatable {
             return VideoSpec(maxWidth: displayPixelWidth, fps: cap)
         case .light:
             return VideoSpec(maxWidth: 1920, fps: cap == 0 ? 24 : min(cap, 24))
+        case .hd720:
+            return VideoSpec(maxWidth: 1280, fps: cap)
         }
     }
 

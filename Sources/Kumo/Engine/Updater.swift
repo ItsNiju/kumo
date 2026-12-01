@@ -130,18 +130,26 @@ final class Updater: ObservableObject {
 
     private func download(_ release: Release) async {
         state = .downloading(version: release.version, progress: 0)
+        var zip: URL?
         do {
-            let zip = try await downloadFile(release.zipURL, version: release.version)
+            let downloaded = try await downloadFile(release.zipURL, version: release.version)
+            zip = downloaded
             if let checksumURL = release.checksumURL {
                 let (data, _) = try await URLSession.shared.data(from: checksumURL)
                 let expected = String(decoding: data, as: UTF8.self)
                     .split(whereSeparator: { $0.isWhitespace }).first.map(String.init)?.lowercased() ?? ""
-                let actual = SHA256.hash(data: try Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined()
+                let actual = SHA256.hash(data: try Data(contentsOf: downloaded)).map { String(format: "%02x", $0) }.joined()
                 guard !expected.isEmpty, expected == actual else { throw UpdateError.checksum }
             }
-            stagedApp = try unpackAndValidate(zip, expecting: release.version)
+            let app = try unpackAndValidate(downloaded, expecting: release.version)
+            // The archive isn't needed once the app has been unpacked.
+            try? FileManager.default.removeItem(at: downloaded)
+            zip = nil
+            stagedApp = app
             state = .ready(release)
         } catch {
+            if let zip { try? FileManager.default.removeItem(at: zip) }
+            discardStagedUpdate()
             state = .failed((error as? UpdateError)?.message ?? "Update download failed: \(error.localizedDescription)")
         }
     }
@@ -166,6 +174,8 @@ final class Updater: ObservableObject {
 
     private func unpackAndValidate(_ zip: URL, expecting version: String) throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Kumo-update-\(UUID().uuidString)")
+        var unpacked = false
+        defer { if !unpacked { try? FileManager.default.removeItem(at: dir) } }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path])
         let app = dir.appendingPathComponent("Kumo.app")
@@ -175,6 +185,7 @@ final class Updater: ObservableObject {
             throw UpdateError.invalidBundle
         }
         try run("/usr/bin/codesign", ["--verify", "--deep", app.path])
+        unpacked = true
         return app
     }
 
@@ -185,10 +196,12 @@ final class Updater: ObservableObject {
         guard let staged = stagedApp else { return }
         let target = Bundle.main.bundleURL
         if target.path.contains("/AppTranslocation/") {
+            discardStagedUpdate()
             state = .failed("Move Kumo to your Applications folder first, then try again.")
             return
         }
         guard FileManager.default.isWritableFile(atPath: target.deletingLastPathComponent().path) else {
+            discardStagedUpdate()
             state = .failed("Kumo can't write to \(target.deletingLastPathComponent().path). Move it to Applications.")
             return
         }
@@ -214,10 +227,19 @@ final class Updater: ObservableObject {
             p.arguments = [scriptURL.path]
             try p.run()
         } catch {
+            discardStagedUpdate()
             state = .failed("Couldn't start the updater: \(error.localizedDescription)")
             return
         }
         NSApp.terminate(nil)
+    }
+
+    /// Deletes the unpacked app for an update that won't be installed.
+    private func discardStagedUpdate() {
+        if let staged = stagedApp {
+            try? FileManager.default.removeItem(at: staged.deletingLastPathComponent())
+        }
+        stagedApp = nil
     }
 
     private func promptManualDownload(_ release: Release) {

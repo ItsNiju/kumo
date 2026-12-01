@@ -545,7 +545,7 @@ private struct PerformancePane: View {
             } header: {
                 Text("Energy")
             } footer: {
-                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" is lighter still, and \"Use 720p in Low Power Mode\" drops the copy to 1280 pixels wide while Low Power Mode is on.")
+                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" caps the copy at 1920 pixels wide and 24 fps; \"720p\" makes it 1280 pixels wide. \"Use 720p in Low Power Mode\" switches to that 1280-pixel copy while Low Power Mode is on.")
             }
 
             Section {
@@ -724,10 +724,16 @@ struct UpdatesSection: View {
                     ProgressView(value: p).frame(width: 140)
                     Text("Downloading \(v)").foregroundStyle(.secondary)
                 case .ready(let r):
-                    Text("Kumo \(r.version) is ready.").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Restart to Update") { updater.installAndRelaunch() }
-                        .buttonStyle(.borderedProminent)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Kumo \(r.version) is ready.").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Restart to Update") { updater.installAndRelaunch() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        ReleaseNotesView(notes: r.notes, maxHeight: 140)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 case .upToDate:
                     Label("You're up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 case .failed(let msg):
