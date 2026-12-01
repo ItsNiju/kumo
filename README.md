@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.zip"><b>Download Kumo</b></a>
+  <a href="https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.dmg"><b>Download Kumo</b></a>
   ·
   <a href="https://github.com/ItzSudhan/kumo/releases">Releases</a>
   ·
@@ -40,11 +40,13 @@
 
 ## Install
 
-1. Download [**Kumo.zip**](https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.zip) and unzip it.
-2. Move **Kumo.app** to your **Applications** folder. Updates need it to live there.
-3. Open it. Kumo isn't notarized by Apple yet, so the first launch is blocked. Allow it once with either of these:
+1. Download [**Kumo.dmg**](https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.dmg) and open it.
+2. Drag **Kumo.app** onto the **Applications** shortcut in the installer window.
+3. Open **Kumo** from Applications. Updates need it to live there. Kumo isn't notarized by Apple yet, so the first launch is blocked. Allow it once with either of these:
    - **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Kumo, or
    - in Terminal: `xattr -dr com.apple.quarantine /Applications/Kumo.app`
+
+Prefer a manual install? Download [**Kumo.zip**](https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.zip), unzip it, and move **Kumo.app** to your **Applications** folder.
 
 Kumo lives in the menu bar. Close the window any time and reopen it from the menu bar icon.
 
@@ -87,7 +89,7 @@ cd kumo
 scripts/release.sh 1.1.0 "What's new in this version"
 ```
 
-This bumps `VERSION`, builds, zips `Kumo.app`, writes the SHA-256 checksum, tags `v1.1.0`, pushes, and publishes a GitHub Release with `Kumo.zip` and `Kumo.zip.sha256`. Every installed copy picks it up automatically. Requires the [GitHub CLI](https://cli.github.com) (`gh auth login`).
+This bumps `VERSION`, builds, creates a drag-to-Applications `build/Kumo.dmg`, zips `Kumo.app`, writes the SHA-256 checksum, tags `v1.1.0`, pushes, and publishes a GitHub Release with `Kumo.dmg`, `Kumo.zip` and `Kumo.zip.sha256`. Every installed copy picks it up automatically. Requires the [GitHub CLI](https://cli.github.com) (`gh auth login`). The DMG uses `create-dmg` when installed (`brew install create-dmg`); otherwise it falls back to `hdiutil`.
 
 ## Project layout
 
@@ -102,7 +104,7 @@ Sources/Kumo/
   UI/                Top bar and tabs, Home, Explore, Library, shared cards, Settings
 Resources/           Info.plist and the app icon
 Helpers/             Now Playing reader (KumoNowPlaying.m), loaded into /usr/bin/perl
-scripts/             release.sh, make_icon.swift
+scripts/             release.sh, make_dmg.sh, make_icon.swift
 ```
 
 ## Privacy

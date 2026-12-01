@@ -22,6 +22,7 @@ git add VERSION
 git commit -m "Release $VERSION" >/dev/null || true
 
 ./build.sh
+scripts/make_dmg.sh
 
 # The updater looks for exactly these two asset names.
 rm -f build/Kumo.zip build/Kumo.zip.sha256
@@ -31,5 +32,5 @@ ditto -c -k --sequesterRsrc --keepParent build/Kumo.app build/Kumo.zip
 git tag -a "$TAG" -m "Kumo $VERSION"
 git push
 git push origin "$TAG"
-gh release create "$TAG" build/Kumo.zip build/Kumo.zip.sha256 --title "Kumo $VERSION" --notes "$NOTES"
+gh release create "$TAG" build/Kumo.zip build/Kumo.zip.sha256 build/Kumo.dmg --title "Kumo $VERSION" --notes "$NOTES"
 echo "Released $TAG"
