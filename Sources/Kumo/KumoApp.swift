@@ -29,9 +29,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WallpaperEngine.shared.start()
         WidgetManager.shared.start()
         Updater.shared.start()
-        if UserDefaults.standard.bool(forKey: Settings.openWindowAtLaunch) {
+        // Starting at login, stay in the menu bar; the gallery would only cost memory.
+        if UserDefaults.standard.bool(forKey: Settings.openWindowAtLaunch) && !Self.launchedAtLogin {
             GalleryWindow.show()
         }
+    }
+
+    private static var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        return event.eventID == kAEOpenApplication
+            && event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

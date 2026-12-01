@@ -23,6 +23,8 @@ enum Settings {
     static let pauseOnBattery = "pauseOnBattery"
     static let pauseWhenCovered = "pauseWhenCovered"
     static let pauseOnLowPower = "pauseOnLowPower"
+    static let pauseWhenAway = "pauseWhenAway"
+    static let awayMinutes = "awayMinutes"
     static let hoverPreviews = "hoverPreviews"
     // Lock screen
     static let syncSystemWallpaper = "syncSystemWallpaper"
@@ -55,6 +57,8 @@ enum Settings {
             pauseOnBattery: false,
             pauseWhenCovered: true,
             pauseOnLowPower: true,
+            pauseWhenAway: true,
+            awayMinutes: 5,
             hoverPreviews: true,
             syncSystemWallpaper: true,
             nativeLockScreen: true,

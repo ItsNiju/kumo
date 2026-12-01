@@ -31,8 +31,9 @@
   - Each video is converted once into a copy sized for your display (HEVC, a few seconds), so a 4K file isn't decoded for a smaller screen. That roughly halves the video work.
   - The frame rate you pick is baked into that copy, so skipped frames are never decoded.
   - On battery it can switch to 1080p at 24 fps, or pause.
-  - Every display shares one decoder.
-  - Playback pauses when the screen is locked or asleep, when windows or full-screen apps cover the desktop, and in Low Power Mode. The gallery and widgets stop working when nobody can see them.
+  - Silent wallpapers skip AVPlayer entirely: compressed frames go straight to the screen and are decoded in hardware just in time, so playback never depends on the audio system.
+  - Playback pauses when the screen is locked or asleep, when windows cover the desktop (including a maximized window that leaves only the menu bar showing), when you're away from the Mac, and in Low Power Mode.
+  - About 35 to 45 MB of memory in the menu bar. The gallery window is built when you open it and released when you close it, images are decoded at the size they're shown, and Kumo doesn't open the gallery when it starts at login.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
 - **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, frame rate (Original, 60, 30, 24 or 15 fps), playback speed, all displays or just the main one, Dock icon, start quietly in the menu bar, default download quality, and storage cleanup.
 - Favorites, shuffle, auto-rotate (every 15 minutes to once a day, from all wallpapers or favorites only), launch at login and a menu bar menu.
