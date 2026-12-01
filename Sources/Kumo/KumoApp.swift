@@ -12,15 +12,6 @@ struct KumoApp: App {
     }
 
     var body: some Scene {
-        Window("Kumo", id: "gallery") {
-            RootView()
-                .environmentObject(engine)
-                .environmentObject(library)
-                .frame(minWidth: 1040, minHeight: 700)
-        }
-        .defaultSize(width: 1320, height: 860)
-        .windowStyle(.hiddenTitleBar)
-
         MenuBarExtra {
             MenuContent()
                 .environmentObject(engine)
@@ -39,25 +30,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WidgetManager.shared.start()
         Updater.shared.start()
         if UserDefaults.standard.bool(forKey: Settings.openWindowAtLaunch) {
-            NSApp.activate()
-        } else {
-            // SwiftUI opens the main window on launch; close it right away to start in the menu bar.
-            DispatchQueue.main.async { AppPresence.closeMainWindow() }
+            GalleryWindow.show()
         }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Opening Kumo again (Spotlight, Finder, the Dock) while it's running shows the gallery.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // The wallpaper and widget windows always count as visible, so ignore `flag`.
+        GalleryWindow.show()
+        return false
+    }
 }
 
 struct MenuContent: View {
     @EnvironmentObject private var engine: WallpaperEngine
     @EnvironmentObject private var library: Library
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Open Gallery…") {
-            openWindow(id: "gallery")
-            NSApp.activate()
+            GalleryWindow.show()
         }
         .keyboardShortcut("o")
 
@@ -134,10 +127,50 @@ enum AppPresence {
         NSApp.setActivationPolicy(show ? .regular : .accessory)
         if show { NSApp.activate() }
     }
+}
 
-    static func closeMainWindow() {
-        for window in NSApp.windows where !(window is DesktopWindow) && window.title == "Kumo" {
-            window.close()
+/// The gallery window. It's built when opened and thrown away when closed, so a closed
+/// gallery holds no images, previews or layers while Kumo runs in the menu bar.
+@MainActor
+final class GalleryWindow: NSObject, NSWindowDelegate {
+    private static var current: GalleryWindow?
+    private let window: NSWindow
+
+    static func show() {
+        if current == nil { current = GalleryWindow() }
+        current?.window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    private override init() {
+        let root = RootView()
+            .environmentObject(WallpaperEngine.shared)
+            .environmentObject(Library.shared)
+            .frame(minWidth: 1040, minHeight: 700)
+        let hosting = NSHostingController(rootView: root)
+        hosting.sizingOptions = [.minSize]
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.contentViewController = hosting
+        window.title = "Kumo"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.setContentSize(NSSize(width: 1320, height: 860))
+        if !window.setFrameUsingName("KumoGallery") { window.center() }
+        window.setFrameAutosaveName("KumoGallery")
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // Let the close finish, then drop the window and everything in it.
+        DispatchQueue.main.async {
+            if GalleryWindow.current === self {
+                self.window.contentViewController = nil
+                GalleryWindow.current = nil
+            }
         }
     }
 }

@@ -27,7 +27,7 @@ final class DesktopWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func show(_ wp: Wallpaper, video: SharedVideo?) {
+    func show(_ wp: Wallpaper, video: WallpaperVideo?) {
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
         let view = WallpaperViewFactory.make(wp, state: state, video: video)
         view.frame = container.bounds
@@ -73,7 +73,7 @@ final class WallpaperEngine: ObservableObject {
     @Published private(set) var steppedAside = false
     private var nativeTask: Task<Void, Never>?
     /// The one decoder for the current video, shared by every display.
-    private var video: SharedVideo?
+    private var video: WallpaperVideo?
     private var videoSpec: VideoSpec?
     @Published private(set) var optimizing = false
 
@@ -211,7 +211,11 @@ final class WallpaperEngine: ObservableObject {
         if case .video = wp.source {
             let spec = VideoSpec.current(onBattery: onBattery)
             if let (url, optimized) = VideoOptimizer.playableURL(wp, spec) {
-                video = SharedVideo(url: url, capFPS: optimized ? 0 : spec.fps, startAt: resume)
+                let fps = optimized ? 0 : spec.fps
+                // AVPlayer is only needed for sound; silent wallpapers use the lighter frame pump.
+                video = UserDefaults.standard.bool(forKey: Settings.sound)
+                    ? SharedVideo(url: url, capFPS: fps, startAt: resume)
+                    : FrameVideo(url: url, capFPS: fps, startAt: resume)
                 videoSpec = spec
             }
             if VideoOptimizer.needsCopy(wp, spec) {
@@ -316,6 +320,10 @@ final class WallpaperEngine: ObservableObject {
 
     /// Scaling, dimming and sound apply instantly without restarting playback.
     func applyLiveSettings() {
+        // Turning sound on or off switches between the two players.
+        if let video, (video is SharedVideo) != UserDefaults.standard.bool(forKey: Settings.sound) {
+            reloadContent()
+        }
         windows.values.forEach { $0.applyLiveSettings() }
         video?.applyLiveSettings()
     }
@@ -402,6 +410,15 @@ final class WallpaperEngine: ObservableObject {
             }
         }
         let dnc = DistributedNotificationCenter.default()
+        // Scriptable controls, e.g. from Shortcuts or a terminal.
+        for (name, paused) in [("app.kumo.pause", true), ("app.kumo.resume", false)] {
+            dnc.addObserver(forName: .init(name), object: nil, queue: .main) { _ in
+                Task { @MainActor in WallpaperEngine.shared.userPaused = paused }
+            }
+        }
+        dnc.addObserver(forName: .init("app.kumo.toggle"), object: nil, queue: .main) { _ in
+            Task { @MainActor in WallpaperEngine.shared.userPaused.toggle() }
+        }
         dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
             Task { @MainActor in WallpaperEngine.shared.screenLocked = true; WallpaperEngine.shared.updatePause() }
         }

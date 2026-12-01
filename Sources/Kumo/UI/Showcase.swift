@@ -58,9 +58,9 @@ struct ShowcaseMedia: View {
             Color.black
             switch item {
             case .local(let wp):
-                LocalMedia(wallpaper: wp, playing: playing)
+                LocalMedia(wallpaper: wp, playing: playing, maxPixels: hiRes ? 1800 : 720)
             case .online(let mb):
-                FillImage(url: hiRes ? mb.heroImageURL : mb.thumbnailURL)
+                FillImage(url: hiRes ? mb.heroImageURL : mb.thumbnailURL, maxPixels: hiRes ? 1800 : 720)
                 if playing {
                     let local = library.wallpaper(fromSource: mb.pageURL.absoluteString)?.fileURL
                     LoopingVideoView(url: local ?? mb.previewURL).id(mb.id)
@@ -74,6 +74,7 @@ struct ShowcaseMedia: View {
 private struct LocalMedia: View {
     let wallpaper: Wallpaper
     let playing: Bool
+    var maxPixels: CGFloat = 720
     @State private var thumb: NSImage?
 
     var body: some View {
@@ -88,7 +89,7 @@ private struct LocalMedia: View {
                     LoopingVideoView(url: url)
                 }
             }
-            .task(id: wallpaper.id) { thumb = await Thumbnailer.thumbnail(for: wallpaper) }
+            .task(id: wallpaper.id) { thumb = await Thumbnailer.thumbnail(for: wallpaper, maxPixels: maxPixels) }
         }
     }
 }
@@ -97,10 +98,12 @@ private struct LocalMedia: View {
 struct LoopingVideoView: NSViewRepresentable {
     let url: URL
 
+    /// One player and one item, rewound at the end. (AVPlayerLooper keeps several copies of
+    /// the item decoding at once, which costs a lot of memory for a preview.)
     final class PlayerView: NSView {
-        let player = AVQueuePlayer()
-        var looper: AVPlayerLooper?
+        let player = AVPlayer()
         let playerLayer = AVPlayerLayer()
+        private var endObserver: NSObjectProtocol?
 
         init(url: URL) {
             super.init(frame: .zero)
@@ -111,8 +114,23 @@ struct LoopingVideoView: NSViewRepresentable {
             layer?.addSublayer(playerLayer)
             player.isMuted = true
             player.preventsDisplaySleepDuringVideoPlayback = false
-            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+            player.actionAtItemEnd = .none
+            let item = AVPlayerItem(url: url)
+            item.preferredForwardBufferDuration = 4
+            player.replaceCurrentItem(with: item)
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item,
+                                                                 queue: .main) { [weak player] _ in
+                player?.seek(to: .zero)
+                player?.play()
+            }
             player.play()
+        }
+
+        func teardown() {
+            if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            endObserver = nil
+            player.pause()
+            player.replaceCurrentItem(with: nil)
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -129,35 +147,41 @@ struct LoopingVideoView: NSViewRepresentable {
     func makeNSView(context: Context) -> PlayerView { PlayerView(url: url) }
     func updateNSView(_ view: PlayerView, context: Context) {}
     static func dismantleNSView(_ view: PlayerView, coordinator: ()) {
-        view.player.pause()
-        view.player.removeAllItems()
+        view.teardown()
     }
 }
 
 @MainActor
 enum Thumbnailer {
-    private static var cache: [String: NSImage] = [:]
+    private static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.totalCostLimit = 48 << 20 // decoded bytes
+        return c
+    }()
 
-    static func thumbnail(for wp: Wallpaper) async -> NSImage? {
-        if let hit = cache[wp.id] { return hit }
+    static func purge() { cache.removeAllObjects() }
+
+    static func thumbnail(for wp: Wallpaper, maxPixels: CGFloat = 720) async -> NSImage? {
+        let key = "\(Int(maxPixels))|\(wp.id)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
         guard let url = wp.fileURL else { return nil }
         var image: NSImage?
         switch wp.source {
         case .video:
-            if let cg = await SystemWallpaper.videoFrame(url, maxSize: CGSize(width: 1600, height: 1600)) {
+            if let cg = await SystemWallpaper.videoFrame(url, maxSize: CGSize(width: maxPixels, height: maxPixels)) {
                 image = NSImage(cgImage: cg, size: .zero)
             }
         case .gif, .image:
             if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
                let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                   kCGImageSourceThumbnailMaxPixelSize: 1600,
+                   kCGImageSourceThumbnailMaxPixelSize: maxPixels,
                    kCGImageSourceCreateThumbnailWithTransform: true,
                ] as CFDictionary) {
                 image = NSImage(cgImage: cg, size: .zero)
             }
         }
-        if let image { cache[wp.id] = image }
+        if let image { cache.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * 4)) }
         return image
     }
 }

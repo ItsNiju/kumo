@@ -238,7 +238,7 @@ final class WidgetManager: ObservableObject {
 
     private func updateWallpaperColor() async {
         guard let wp = WallpaperEngine.shared.current else { wallpaperColor = nil; retint(); return }
-        let image = await Thumbnailer.thumbnail(for: wp)
+        let image = await Thumbnailer.thumbnail(for: wp, maxPixels: 240)
         guard WallpaperEngine.shared.current?.id == wp.id else { return }
         wallpaperColor = image.flatMap(ColorExtract.vibrant)
         retint()
