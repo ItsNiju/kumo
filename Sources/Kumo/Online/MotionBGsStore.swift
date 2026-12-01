@@ -23,8 +23,11 @@ final class MotionBGsStore: ObservableObject {
     private var generation = 0
     private var tasks: [Int: URLSessionDownloadTask] = [:]
     private var observations: [Int: NSKeyValueObservation] = [:]
+    private let fetchPage: (String) async throws -> MotionBGs.Page
 
-    private init() {}
+    init(fetchPage: @escaping (String) async throws -> MotionBGs.Page = MotionBGs.fetch) {
+        self.fetchPage = fetchPage
+    }
 
     // MARK: Browsing
 
@@ -47,7 +50,7 @@ final class MotionBGsStore: ObservableObject {
             do {
                 let result = try await MotionBGs.search(q)
                 guard gen == generation else { return }
-                apply(result, gen: gen)
+                apply(result, gen: gen, firstPage: false)
             } catch {
                 fail(error, gen: gen)
             }
@@ -72,23 +75,34 @@ final class MotionBGsStore: ObservableObject {
         error = nil
     }
 
-    private func load(path: String, nextPage: Int = 1) {
+    @discardableResult
+    func load(path: String, nextPage: Int = 1) -> Task<Void, Never> {
         loading = true
         error = nil
         let gen = generation
-        Task {
+        return Task {
             do {
-                let result = try await MotionBGs.fetch(path: path)
+                let result = try await fetchPage(path)
                 guard gen == generation else { return }
                 page = nextPage
-                apply(result, gen: gen)
+                apply(result, gen: gen, firstPage: nextPage == 1)
             } catch {
                 fail(error, gen: gen)
             }
         }
     }
 
-    private func apply(_ result: MotionBGs.Page, gen: Int) {
+    private func apply(_ result: MotionBGs.Page, gen: Int, firstPage: Bool) {
+        guard gen == generation else { return }
+        // A first page that parses to nothing means the site layout probably changed;
+        // an empty later page is just the end of the list.
+        if firstPage && result.items.isEmpty {
+            items = []
+            hasMore = false
+            loading = false
+            error = "MotionBGs may have changed its layout."
+            return
+        }
         let known = Set(items.map(\.id))
         let fresh = result.items.filter { !known.contains($0.id) }
         items += fresh

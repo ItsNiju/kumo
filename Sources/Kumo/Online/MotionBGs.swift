@@ -5,7 +5,10 @@ import Foundation
 /// use the site's own download endpoints (`/dl/4k/<id>/`, `/dl/hd/<id>/`).
 enum MotionBGs {
     static let base = URL(string: "https://motionbgs.com")!
-    static let userAgent = "Kumo/1.0 (Macintosh; macOS) live-wallpaper-app"
+    static let userAgent: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        return "Kumo/\(version) (Macintosh; macOS) live-wallpaper-app"
+    }()
 
     static let session: URLSession = {
         let config = URLSessionConfiguration.default
