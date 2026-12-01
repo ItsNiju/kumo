@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live wallpapers — MotionBGs</title>
+</head>
+<body>
+  <header>
+    <nav>
+      <a title="Home" href="/">Home</a>
+      <a title="Anime" href="/tag:anime/">Anime</a>
+    </nav>
+  </header>
+
+  <main class="grid">
+    <!-- A normal card with all fields. -->
+    <a title="Cherry Blossom Branch" href="/cherry-blossom-branch" class="item">
+      <img src="https://motionbgs.com/i/c/546x308/media/11111/cherry-blossom-branch.3840x2160.jpg"
+           width="546" height="308" alt="Cherry Blossom Branch">
+      <span class="ttl">Cherry Blossom Branch</span>
+      <span class="frm">4K</span>
+    </a>
+
+    <!-- HTML entities in the title, and whitespace around the quality. -->
+    <a title="Neon Tokyo &amp; Rain" href="/neon-tokyo" class="item">
+      <img src="https://motionbgs.com/i/c/1920x1080/media/22222/neon-tokyo.3840x2160.jpg"
+           width="1920" height="1080" alt="Neon Tokyo &amp; Rain">
+      <span class="ttl">Neon Tokyo &amp; Rain</span>
+      <span class="frm"> 4K </span>
+    </a>
+
+    <!-- The same wallpaper repeated: parse() should drop it. -->
+    <a title="Cherry Blossom Branch" href="/cherry-blossom-branch" class="item">
+      <img src="https://motionbgs.com/i/c/546x308/media/11111/cherry-blossom-branch.3840x2160.jpg"
+           width="546" height="308" alt="Cherry Blossom Branch">
+      <span class="ttl">Cherry Blossom Branch</span>
+      <span class="frm">4K</span>
+    </a>
+
+    <!-- No title or quality spans: title falls back to the slug, quality is empty. -->
+    <a title="Minimal Loop" href="/minimal-loop" class="item">
+      <img src="https://motionbgs.com/i/c/546x308/media/33333/minimal-loop.1920x1080.jpg"
+           width="546" height="308" alt="Minimal Loop">
+    </a>
+  </main>
+</body>
+</html>

@@ -8,6 +8,12 @@ let package = Package(
         .executableTarget(
             name: "Kumo",
             path: "Sources/Kumo"
-        )
+        ),
+        .testTarget(
+            name: "KumoTests",
+            dependencies: ["Kumo"],
+            path: "Tests",
+            resources: [.copy("Fixtures")]
+        ),
     ]
 )

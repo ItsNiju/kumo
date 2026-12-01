@@ -540,6 +540,7 @@ final class WidgetWindow: NSPanel, NSWindowDelegate {
     }
 }
 
+@MainActor
 final class ClosureMenuItem: NSMenuItem {
     private let handler: @MainActor () -> Void
 
@@ -551,7 +552,7 @@ final class ClosureMenuItem: NSMenuItem {
 
     required init(coder: NSCoder) { fatalError() }
 
-    @objc private func run() { MainActor.assumeIsolated { handler() } }
+    @objc private func run() { handler() }
 }
 
 enum WidgetTint: Int, CaseIterable, Identifiable {

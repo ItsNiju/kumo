@@ -32,6 +32,7 @@ enum BatteryMode: String, CaseIterable, Identifiable {
 extension Settings {
     static let videoQuality = "videoQuality"
     static let batteryMode = "batteryMode"
+    static let lowPower720 = "lowPower720"
 }
 
 struct VideoSpec: Equatable {
@@ -51,6 +52,10 @@ struct VideoSpec: Equatable {
         let battery = BatteryMode(rawValue: d.string(forKey: Settings.batteryMode) ?? "") ?? .light
         var quality = VideoQuality(rawValue: d.string(forKey: Settings.videoQuality) ?? "") ?? .display
         if onBattery && battery == .light { quality = .light }
+        // Low Power Mode can drop to 720p regardless of the quality above.
+        if ProcessInfo.processInfo.isLowPowerModeEnabled && d.bool(forKey: Settings.lowPower720) {
+            return VideoSpec(maxWidth: 1280, fps: cap)
+        }
         switch quality {
         case .original:
             return VideoSpec(maxWidth: nil, fps: cap)

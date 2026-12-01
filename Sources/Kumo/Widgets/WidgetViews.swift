@@ -496,7 +496,7 @@ final class SystemMonitor: ObservableObject {
             }
         }
         guard result == KERN_SUCCESS else { return nil }
-        let page = UInt64(vm_kernel_page_size)
+        let page = UInt64(getpagesize())
         let app = UInt64(stats.internal_page_count) - UInt64(stats.purgeable_count)
         let used = (app + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * page
         return min(1, Double(used) / Double(ProcessInfo.processInfo.physicalMemory))

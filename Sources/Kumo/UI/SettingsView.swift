@@ -524,6 +524,7 @@ private struct PerformancePane: View {
     @AppStorage(Settings.pauseWhenCovered) private var pauseWhenCovered = true
     @AppStorage(Settings.batteryMode) private var batteryMode = BatteryMode.light.rawValue
     @AppStorage(Settings.videoQuality) private var quality = VideoQuality.display.rawValue
+    @AppStorage(Settings.lowPower720) private var lowPower720 = false
     @AppStorage(Settings.pauseOnLowPower) private var pauseOnLowPower = true
     @AppStorage(Settings.hoverPreviews) private var hoverPreviews = true
 
@@ -536,6 +537,7 @@ private struct PerformancePane: View {
                 Picker("On battery power", selection: $batteryMode) {
                     ForEach(BatteryMode.allCases) { Text($0.title).tag($0.rawValue) }
                 }
+                Toggle("Use 720p in Low Power Mode", isOn: $lowPower720)
                 if engine.optimizing {
                     Label("Optimizing the current video…", systemImage: "hourglass")
                         .foregroundStyle(.secondary)
@@ -543,7 +545,7 @@ private struct PerformancePane: View {
             } header: {
                 Text("Energy")
             } footer: {
-                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" is lighter still.")
+                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" is lighter still, and \"Use 720p in Low Power Mode\" drops the copy to 1280 pixels wide while Low Power Mode is on.")
             }
 
             Section {
@@ -566,6 +568,7 @@ private struct PerformancePane: View {
         .onChange(of: pauseWhenCovered) { engine.updatePause() }
         .onChange(of: batteryMode) { engine.reloadContent() }
         .onChange(of: quality) { engine.reloadContent() }
+        .onChange(of: lowPower720) { engine.refreshVideoSpec() }
         .onChange(of: pauseOnLowPower) { engine.updatePause() }
     }
 }

@@ -109,7 +109,7 @@ final class WallpaperEngine: ObservableObject {
             Task { @MainActor in
                 let engine = WallpaperEngine.shared
                 let now = Self.isOnBattery()
-                if now != engine.onBattery { engine.onBattery = now; engine.powerSourceChanged() }
+                if now != engine.onBattery { engine.onBattery = now; engine.powerStateChanged() }
                 // macOS sometimes refreshes the Aerial catalog or resets the store; put ours back.
                 if engine.nativeActive && !engine.preparingNative && NativeAerial.verify() == .lost {
                     engine.stepAside()
@@ -227,10 +227,17 @@ final class WallpaperEngine: ObservableObject {
         updatePause()
     }
 
-    /// Battery mode can switch the video to a lighter copy.
-    private func powerSourceChanged() {
-        guard let current, case .video = current.source else { updatePause(); return }
-        if VideoSpec.current(onBattery: onBattery) != videoSpec { reloadContent() } else { updatePause() }
+    /// Battery or Low Power Mode changed: the copy that matches the display may be a different one.
+    private func powerStateChanged() {
+        refreshVideoSpec()
+        updatePause()
+    }
+
+    /// Re-checks which optimized copy the current video needs, without restarting playback
+    /// when the copy is unchanged.
+    func refreshVideoSpec() {
+        guard let current, case .video = current.source else { return }
+        if VideoSpec.current(onBattery: onBattery) != videoSpec { reloadContent() }
     }
 
     func shuffle() {
@@ -345,13 +352,6 @@ final class WallpaperEngine: ObservableObject {
             }
             let window = DesktopWindow(screen: screen)
             window.isPrimary = id == primaryID
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { note in
-                Task { @MainActor in
-                    guard let w = note.object as? DesktopWindow else { return }
-                    w.occluded = !w.occlusionState.contains(.visible)
-                    WallpaperEngine.shared.updatePause()
-                }
-            }
             windows[id] = window
             if let current { window.show(current, video: video) }
             if windowsShouldShow { window.orderFront(nil) }
@@ -363,6 +363,14 @@ final class WallpaperEngine: ObservableObject {
     }
 
     // MARK: Pausing (saves battery when nobody can see the wallpaper)
+
+    /// Re-reads which desktop windows are fully covered.
+    private func updateOcclusion() {
+        for window in windows.values {
+            window.occluded = !window.occlusionState.contains(.visible)
+        }
+        updatePause()
+    }
 
     func updatePause() {
         let defaults = UserDefaults.standard
@@ -382,11 +390,14 @@ final class WallpaperEngine: ObservableObject {
 
     private func observeSystem() {
         let ws = NSWorkspace.shared.notificationCenter
+        NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { WallpaperEngine.shared.updateOcclusion() }
+        }
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 let engine = WallpaperEngine.shared
                 engine.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-                engine.updatePause()
+                engine.powerStateChanged()
             }
         }
         ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in

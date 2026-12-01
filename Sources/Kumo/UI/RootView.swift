@@ -256,7 +256,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
             for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
                          NSWindow.didDeminiaturizeNotification] {
                 observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    self?.report()
+                    MainActor.assumeIsolated { self?.report() }
                 })
             }
             report()

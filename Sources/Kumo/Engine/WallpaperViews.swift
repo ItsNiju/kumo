@@ -72,6 +72,7 @@ enum Settings {
         d.register(defaults: [
             videoQuality: VideoQuality.display.rawValue,
             batteryMode: BatteryMode.light.rawValue,
+            lowPower720: false,
         ])
     }
 
