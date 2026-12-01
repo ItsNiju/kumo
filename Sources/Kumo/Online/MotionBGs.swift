@@ -13,7 +13,7 @@ enum MotionBGs {
     static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.httpAdditionalHeaders = ["User-Agent": userAgent]
-        config.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 256 << 20)
+        config.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 256 << 20)
         config.requestCachePolicy = .useProtocolCachePolicy
         config.timeoutIntervalForRequest = 30
         return config.urlSession

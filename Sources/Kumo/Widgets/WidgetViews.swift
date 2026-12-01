@@ -264,7 +264,7 @@ private struct NowPlayingWidget: View {
         .frame(maxHeight: .infinity)
         .task(id: engine.current?.id) {
             guard let wp = engine.current else { thumb = nil; return }
-            thumb = await Thumbnailer.thumbnail(for: wp)
+            thumb = await Thumbnailer.thumbnail(for: wp, maxPixels: 240)
         }
     }
 

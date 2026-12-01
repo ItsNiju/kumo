@@ -144,7 +144,7 @@ private struct GeneralPane: View {
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
-                Toggle("Open the Kumo window at launch", isOn: $openWindowAtLaunch)
+                Toggle("Open the Kumo window when Kumo starts (not at login)", isOn: $openWindowAtLaunch)
             } header: {
                 Text("Startup")
             } footer: {
@@ -526,6 +526,8 @@ private struct PerformancePane: View {
     @AppStorage(Settings.videoQuality) private var quality = VideoQuality.display.rawValue
     @AppStorage(Settings.lowPower720) private var lowPower720 = false
     @AppStorage(Settings.pauseOnLowPower) private var pauseOnLowPower = true
+    @AppStorage(Settings.pauseWhenAway) private var pauseWhenAway = true
+    @AppStorage(Settings.awayMinutes) private var awayMinutes = 5
     @AppStorage(Settings.hoverPreviews) private var hoverPreviews = true
 
     var body: some View {
@@ -549,12 +551,18 @@ private struct PerformancePane: View {
             }
 
             Section {
-                Toggle("When windows or full-screen apps cover the desktop", isOn: $pauseWhenCovered)
+                Toggle("When windows cover the desktop", isOn: $pauseWhenCovered)
+                Toggle("When you're away from the Mac", isOn: $pauseWhenAway)
+                if pauseWhenAway {
+                    Picker("Away after", selection: $awayMinutes) {
+                        ForEach([2, 5, 10, 15, 30], id: \.self) { Text("\($0) minutes").tag($0) }
+                    }
+                }
                 Toggle("In Low Power Mode", isOn: $pauseOnLowPower)
             } header: {
                 Text("Pause the wallpaper")
             } footer: {
-                Text("Kumo always pauses while the screen is locked or asleep.")
+                Text("\"Cover\" includes a maximized window that leaves only the menu bar or Dock showing. \"Away\" means no mouse or keyboard input; it starts again the moment you touch anything. Kumo always pauses while the screen is locked or asleep.")
             }
 
             Section {

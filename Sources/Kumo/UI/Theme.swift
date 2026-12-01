@@ -84,6 +84,8 @@ struct WindowDragArea: NSViewRepresentable {
 /// Remote image that fills its frame without affecting layout.
 struct FillImage: View {
     let url: URL?
+    /// Longest side to decode at. Images are shrunk once on load instead of kept at full size.
+    var maxPixels: CGFloat = 720
     @State private var image: NSImage?
 
     var body: some View {
@@ -97,9 +99,9 @@ struct FillImage: View {
         .clipped()
         .task(id: url) {
             guard let url else { image = nil; return }
-            if let cached = ImageCache.shared.cached(url) { image = cached; return }
+            if let cached = ImageCache.shared.cached(url, maxPixels) { image = cached; return }
             image = nil
-            let loaded = await ImageCache.shared.load(url)
+            let loaded = await ImageCache.shared.load(url, maxPixels: maxPixels)
             withAnimation(.easeOut(duration: 0.25)) { image = loaded }
         }
     }
@@ -109,12 +111,19 @@ struct FillImage: View {
 @MainActor
 final class ImageCache {
     static let shared = ImageCache()
-    private let cache = NSCache<NSURL, NSImage>()
-    private var inFlight: [URL: Task<NSImage?, Never>] = [:]
+    private let cache = NSCache<NSString, NSImage>()
+    private var inFlight: [String: Task<NSImage?, Never>] = [:]
 
-    private init() { cache.countLimit = 400 }
+    private init() { cache.totalCostLimit = 64 << 20 } // decoded bytes
 
-    func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
+    private func key(_ url: URL, _ size: CGFloat) -> String { "\(Int(size))|\(url.absoluteString)" }
+
+    func cached(_ url: URL, _ maxPixels: CGFloat) -> NSImage? { cache.object(forKey: key(url, maxPixels) as NSString) }
+
+    /// Drops decoded images (they reload from the disk cache when needed).
+    func purgeMemory() {
+        cache.removeAllObjects()
+    }
 
     /// Empties the in-memory images and the on-disk web cache for motionbgs.com.
     func clear() {
@@ -124,25 +133,43 @@ final class ImageCache {
 
     static var diskSize: Int64 { Int64(MotionBGs.session.configuration.urlCache?.currentDiskUsage ?? 0) }
 
-    func load(_ url: URL) async -> NSImage? {
-        if let hit = cached(url) { return hit }
-        if let task = inFlight[url] { return await task.value }
+    func load(_ url: URL, maxPixels: CGFloat) async -> NSImage? {
+        let k = key(url, maxPixels)
+        if let hit = cache.object(forKey: k as NSString) { return hit }
+        if let task = inFlight[k] { return await task.value }
         let task = Task<NSImage?, Never> {
             for attempt in 0..<3 {
                 if let (data, response) = try? await MotionBGs.session.data(from: url),
                    (response as? HTTPURLResponse)?.statusCode == 200,
-                   let image = NSImage(data: data) {
+                   let image = await Self.decode(data, maxPixels: maxPixels) {
                     return image
                 }
                 try? await Task.sleep(for: .milliseconds(400 * (attempt + 1)))
             }
             return nil
         }
-        inFlight[url] = task
+        inFlight[k] = task
         let image = await task.value
-        inFlight[url] = nil
-        if let image { cache.setObject(image, forKey: url as NSURL) }
+        inFlight[k] = nil
+        if let image {
+            let cost = Int(image.size.width * image.size.height * 4)
+            cache.setObject(image, forKey: k as NSString, cost: cost)
+        }
         return image
+    }
+
+    /// Decodes straight to the display size, off the main thread.
+    nonisolated static func decode(_ data: Data, maxPixels: CGFloat) async -> NSImage? {
+        await Task.detached(priority: .utility) {
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceShouldCacheImmediately: true,
+                      kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+                  ] as CFDictionary) else { return nil }
+            return NSImage(cgImage: cg, size: CGSize(width: cg.width, height: cg.height))
+        }.value
     }
 }
 

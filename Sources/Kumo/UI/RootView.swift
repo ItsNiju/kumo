@@ -35,10 +35,18 @@ struct RootView: View {
     /// False while the window is minimized, hidden or fully covered: previews stop playing.
     @State private var windowVisible = true
 
+    /// The gallery's decoded images are only worth keeping while it's on screen.
+    private func releaseImageMemory() {
+        ImageCache.shared.purgeMemory()
+        Thumbnailer.purge()
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
                 .background(WindowVisibilityReader(visible: $windowVisible))
+                .onChange(of: windowVisible) { _, visible in if !visible { releaseImageMemory() } }
+                .onDisappear { releaseImageMemory() }
 
             ZStack {
                 page(.home) {
@@ -290,7 +298,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Probe {
         let probe = Probe()
-        probe.onChange = { v in if visible != v { DispatchQueue.main.async { visible = v } } }
+        updateNSView(probe, context: context)
         return probe
     }
 
@@ -298,3 +306,4 @@ struct WindowVisibilityReader: NSViewRepresentable {
         nsView.onChange = { v in if visible != v { DispatchQueue.main.async { visible = v } } }
     }
 }
+

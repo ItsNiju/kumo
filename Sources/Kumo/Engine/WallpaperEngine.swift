@@ -6,6 +6,8 @@ import IOKit.ps
 final class DesktopWindow: NSWindow {
     let state = PlaybackState()
     var occluded = false
+    /// Windows cover nearly all of this screen (only slivers like the menu bar or Dock show).
+    var mostlyCovered = false
     /// The display allowed to play sound (the one with the menu bar).
     var isPrimary = false
     private var wallpaperView: NSView?
@@ -27,7 +29,7 @@ final class DesktopWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func show(_ wp: Wallpaper, video: SharedVideo?) {
+    func show(_ wp: Wallpaper, video: WallpaperVideo?) {
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
         let view = WallpaperViewFactory.make(wp, state: state, video: video)
         view.frame = container.bounds
@@ -73,7 +75,7 @@ final class WallpaperEngine: ObservableObject {
     @Published private(set) var steppedAside = false
     private var nativeTask: Task<Void, Never>?
     /// The one decoder for the current video, shared by every display.
-    private var video: SharedVideo?
+    private var video: WallpaperVideo?
     private var videoSpec: VideoSpec?
     @Published private(set) var optimizing = false
 
@@ -84,6 +86,10 @@ final class WallpaperEngine: ObservableObject {
     private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     private var rotateTimer: Timer?
     private var batteryTimer: Timer?
+    private var watchTimer: Timer?
+    private var watchTicks = 0
+    /// Nobody has touched the mouse or keyboard for a while.
+    private var userAway = false
     private var started = false
 
     private init() {}
@@ -117,6 +123,90 @@ final class WallpaperEngine: ObservableObject {
             }
         }
         rescheduleRotation()
+        startWatching()
+    }
+
+    // MARK: Watching coverage and idleness
+
+    /// Once a second: is anyone at the Mac? Every third second: how much of each screen do
+    /// windows cover? Both pause playback that nobody would see.
+    private func startWatching() {
+        let t = Timer(timeInterval: 1, repeats: true) { _ in
+            Task { @MainActor in WallpaperEngine.shared.watch() }
+        }
+        t.tolerance = 0.3
+        RunLoop.main.add(t, forMode: .common)
+        watchTimer = t
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350)) // let the app's windows come forward
+                WallpaperEngine.shared.checkCoverage()
+            }
+        }
+    }
+
+    private func watch() {
+        guard current != nil else { return }
+        let d = UserDefaults.standard
+        let away = d.bool(forKey: Settings.pauseWhenAway)
+            && Self.secondsSinceInput() >= Double(max(1, d.integer(forKey: Settings.awayMinutes))) * 60
+        if away != userAway {
+            userAway = away
+            updatePause()
+        }
+        watchTicks += 1
+        if watchTicks % 3 == 0 { checkCoverage() }
+    }
+
+    nonisolated static func secondsSinceInput() -> Double {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
+    /// Marks screens that windows cover almost entirely. The system's occlusion state only
+    /// reports a screen as hidden when every pixel is covered, which a maximized window never does.
+    fileprivate func checkCoverage() {
+        guard current != nil, UserDefaults.standard.bool(forKey: Settings.pauseWhenCovered) else {
+            if windows.values.contains(where: \.mostlyCovered) {
+                windows.values.forEach { $0.mostlyCovered = false }
+                updatePause()
+            }
+            return
+        }
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        var rects: [CGRect] = []
+        for w in info where (w[kCGWindowLayer as String] as? Int) == 0 {
+            if let alpha = w[kCGWindowAlpha as String] as? Double, alpha < 0.95 { continue }
+            guard let dict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: dict), rect.width > 40, rect.height > 40 else { continue }
+            rects.append(rect)
+        }
+        var changed = false
+        for (id, window) in windows {
+            let covered = Self.coveredFraction(of: CGDisplayBounds(id), by: rects) >= 0.92
+            if covered != window.mostlyCovered {
+                window.mostlyCovered = covered
+                changed = true
+            }
+        }
+        if changed { updatePause() }
+    }
+
+    /// Share of `screen` under any of `rects`, sampled on a grid.
+    nonisolated static func coveredFraction(of screen: CGRect, by rects: [CGRect]) -> Double {
+        let onScreen = rects.filter { $0.intersects(screen) }
+        guard !onScreen.isEmpty else { return 0 }
+        let cols = 48, rows = 30
+        var hit = 0
+        for i in 0..<cols {
+            for j in 0..<rows {
+                let p = CGPoint(x: screen.minX + (CGFloat(i) + 0.5) * screen.width / CGFloat(cols),
+                                y: screen.minY + (CGFloat(j) + 0.5) * screen.height / CGFloat(rows))
+                if onScreen.contains(where: { $0.contains(p) }) { hit += 1 }
+            }
+        }
+        return Double(hit) / Double(cols * rows)
     }
 
     // MARK: Applying
@@ -211,7 +301,11 @@ final class WallpaperEngine: ObservableObject {
         if case .video = wp.source {
             let spec = VideoSpec.current(onBattery: onBattery)
             if let (url, optimized) = VideoOptimizer.playableURL(wp, spec) {
-                video = SharedVideo(url: url, capFPS: optimized ? 0 : spec.fps, startAt: resume)
+                let fps = optimized ? 0 : spec.fps
+                // AVPlayer is only needed for sound; silent wallpapers use the lighter frame pump.
+                video = UserDefaults.standard.bool(forKey: Settings.sound)
+                    ? SharedVideo(url: url, capFPS: fps, startAt: resume)
+                    : FrameVideo(url: url, capFPS: fps, startAt: resume)
                 videoSpec = spec
             }
             if VideoOptimizer.needsCopy(wp, spec) {
@@ -323,6 +417,10 @@ final class WallpaperEngine: ObservableObject {
 
     /// Scaling, dimming and sound apply instantly without restarting playback.
     func applyLiveSettings() {
+        // Turning sound on or off switches between the two players.
+        if let video, (video is SharedVideo) != UserDefaults.standard.bool(forKey: Settings.sound) {
+            reloadContent()
+        }
         windows.values.forEach { $0.applyLiveSettings() }
         video?.applyLiveSettings()
     }
@@ -374,13 +472,13 @@ final class WallpaperEngine: ObservableObject {
 
     func updatePause() {
         let defaults = UserDefaults.standard
-        let global = userPaused || screensAsleep || screenLocked || steppedAside
+        let global = userPaused || screensAsleep || screenLocked || steppedAside || userAway
             || (lowPowerMode && defaults.bool(forKey: Settings.pauseOnLowPower))
             || (onBattery && defaults.string(forKey: Settings.batteryMode) == BatteryMode.pause.rawValue)
         let respectCover = defaults.bool(forKey: Settings.pauseWhenCovered)
         var anyPlaying = false
         for window in windows.values {
-            let paused = global || (respectCover && window.occluded)
+            let paused = global || (respectCover && (window.occluded || window.mostlyCovered))
             if window.state.paused != paused { window.state.paused = paused }
             if !paused { anyPlaying = true }
         }
@@ -413,6 +511,15 @@ final class WallpaperEngine: ObservableObject {
             }
         }
         let dnc = DistributedNotificationCenter.default()
+        // Scriptable controls, e.g. from Shortcuts or a terminal.
+        for (name, paused) in [("app.kumo.pause", true), ("app.kumo.resume", false)] {
+            dnc.addObserver(forName: .init(name), object: nil, queue: .main) { _ in
+                Task { @MainActor in WallpaperEngine.shared.userPaused = paused }
+            }
+        }
+        dnc.addObserver(forName: .init("app.kumo.toggle"), object: nil, queue: .main) { _ in
+            Task { @MainActor in WallpaperEngine.shared.userPaused.toggle() }
+        }
         dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
             Task { @MainActor in WallpaperEngine.shared.screenLocked = true; WallpaperEngine.shared.updatePause() }
         }

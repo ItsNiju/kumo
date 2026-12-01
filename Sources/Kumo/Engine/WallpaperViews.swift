@@ -23,6 +23,8 @@ enum Settings {
     static let pauseOnBattery = "pauseOnBattery"
     static let pauseWhenCovered = "pauseWhenCovered"
     static let pauseOnLowPower = "pauseOnLowPower"
+    static let pauseWhenAway = "pauseWhenAway"
+    static let awayMinutes = "awayMinutes"
     static let hoverPreviews = "hoverPreviews"
     // Lock screen
     static let syncSystemWallpaper = "syncSystemWallpaper"
@@ -55,6 +57,8 @@ enum Settings {
             pauseOnBattery: false,
             pauseWhenCovered: true,
             pauseOnLowPower: true,
+            pauseWhenAway: true,
+            awayMinutes: 5,
             hoverPreviews: true,
             syncSystemWallpaper: true,
             nativeLockScreen: true,
@@ -127,11 +131,11 @@ protocol LiveAdjustable: AnyObject {
 
 @MainActor
 enum WallpaperViewFactory {
-    static func make(_ wp: Wallpaper, state: PlaybackState, video: SharedVideo?) -> NSView {
+    static func make(_ wp: Wallpaper, state: PlaybackState, video: WallpaperVideo?) -> NSView {
         switch wp.source {
         case .video:
             guard let video else { return NSView() }
-            return VideoWallpaperView(player: video.player)
+            return VideoWallpaperView(video: video)
         case .gif:
             return GIFWallpaperView(url: wp.fileURL!, state: state)
         case .image:
@@ -142,16 +146,16 @@ enum WallpaperViewFactory {
 
 // MARK: - Video
 
-/// Shows the shared player on one display. Playback itself lives in `SharedVideo`.
+/// Shows the shared video on one display. Playback itself lives in the `WallpaperVideo`.
 final class VideoWallpaperView: NSView, LiveAdjustable {
-    private let playerLayer = AVPlayerLayer()
+    private let playerLayer: CALayer
 
-    init(player: AVPlayer) {
+    init(video: WallpaperVideo) {
+        playerLayer = video.makeLayer()
         super.init(frame: .zero)
         layer = CALayer()
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
-        playerLayer.player = player
         playerLayer.frame = bounds
         playerLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         layer?.addSublayer(playerLayer)
@@ -161,7 +165,12 @@ final class VideoWallpaperView: NSView, LiveAdjustable {
     required init?(coder: NSCoder) { fatalError() }
 
     func applyLiveSettings() {
-        playerLayer.videoGravity = Settings.currentScaling.videoGravity
+        let gravity = Settings.currentScaling.videoGravity
+        if let player = playerLayer as? AVPlayerLayer {
+            player.videoGravity = gravity
+        } else if let frames = playerLayer as? AVSampleBufferDisplayLayer {
+            frames.videoGravity = gravity
+        }
     }
 }
 
