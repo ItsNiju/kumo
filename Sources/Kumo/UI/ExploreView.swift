@@ -3,7 +3,7 @@ import SwiftUI
 struct ExploreView: View {
     let focusToken: Int
     @ObservedObject private var store = MotionBGsStore.shared
-    @State private var query = ""
+    @AppStorage(Settings.galleryQuery) private var query = ""
     @FocusState private var searchFocused: Bool
 
     private let columns = [GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 24)]

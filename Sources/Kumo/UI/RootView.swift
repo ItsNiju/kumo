@@ -26,7 +26,9 @@ struct RootView: View {
     @EnvironmentObject private var engine: WallpaperEngine
     @EnvironmentObject private var library: Library
     @ObservedObject private var store = MotionBGsStore.shared
-    @State private var tab: MainTab = .home
+    /// The gallery window is destroyed when closed, so keep the selected tab in defaults.
+    @AppStorage(Settings.galleryTab) private var tabRaw = MainTab.home.rawValue
+    private var tab: MainTab { MainTab(rawValue: tabRaw) ?? .home }
     /// Pages are created on first visit and then kept alive, so switching never rebuilds them.
     @State private var visited: Set<MainTab> = [.home]
     @State private var showSettings = false
@@ -96,7 +98,10 @@ struct RootView: View {
         )) {
             Button("OK", role: .cancel) {}
         } message: { Text(store.downloadError ?? "") }
-        .onAppear { NSApp.activate() }
+        .onAppear {
+            visited.insert(tab)
+            NSApp.activate()
+        }
     }
 
     @ViewBuilder private var toast: some View {
@@ -126,14 +131,14 @@ struct RootView: View {
     private func select(_ newTab: MainTab) {
         guard newTab != tab else { return }
         visited.insert(newTab)
-        withAnimation(.tabSwitch) { tab = newTab }
+        withAnimation(.tabSwitch) { tabRaw = newTab.rawValue }
     }
 
     /// A kept-alive page. The incoming page slides in from the side it lives on
     /// (Home ← Explore ← Library), with a slight scale and crossfade.
     @ViewBuilder
     private func page<Content: View>(_ which: MainTab, @ViewBuilder content: () -> Content) -> some View {
-        if visited.contains(which) {
+        if visited.contains(which) || which == tab {
             let shown = tab == which
             let active = shown && windowVisible
             let side: CGFloat = which.index < tab.index ? -1 : 1

@@ -36,9 +36,13 @@ enum Settings {
     static let autoSetAfterDownload = "autoSetAfterDownload"
     // General
     static let showDockIcon = "showDockIcon"
+    static let hideMenuBarIcon = "hideMenuBarIcon"
     static let openWindowAtLaunch = "openWindowAtLaunch"
     // State
     static let currentID = "currentWallpaperID"
+    // Gallery UI state
+    static let galleryTab = "galleryTab"
+    static let galleryQuery = "galleryQuery"
 
     static func registerDefaults() {
         let d = UserDefaults.standard
@@ -66,6 +70,7 @@ enum Settings {
             rotateSource: RotateSource.all.rawValue,
             autoSetAfterDownload: true,
             showDockIcon: false,
+            hideMenuBarIcon: false,
             openWindowAtLaunch: true,
         ])
         registerWidgetDefaults()

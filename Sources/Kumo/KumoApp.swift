@@ -6,13 +6,21 @@ struct KumoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @ObservedObject private var engine = WallpaperEngine.shared
     @ObservedObject private var library = Library.shared
+    @AppStorage(Settings.hideMenuBarIcon) private var hideMenuBarIcon = false
 
     init() {
         Settings.registerDefaults()
     }
 
+    private var menuBarIconInserted: Binding<Bool> {
+        Binding(
+            get: { !hideMenuBarIcon },
+            set: { hideMenuBarIcon = !$0 }
+        )
+    }
+
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra(isInserted: menuBarIconInserted) {
             MenuContent()
                 .environmentObject(engine)
                 .environmentObject(library)
@@ -25,6 +33,9 @@ struct KumoApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Search text belongs to the gallery window, not the app: keep it across a
+        // window close, but don't restore stale text after the store has been recreated.
+        UserDefaults.standard.removeObject(forKey: Settings.galleryQuery)
         AppPresence.applyDockIcon()
         WallpaperEngine.shared.start()
         WidgetManager.shared.start()
@@ -142,10 +153,19 @@ enum AppPresence {
 final class GalleryWindow: NSObject, NSWindowDelegate {
     private static var current: GalleryWindow?
     private let window: NSWindow
+    private var closed = false
+    private var quitMonitor: Any?
 
     static func show() {
-        if current == nil { current = GalleryWindow() }
-        current?.window.makeKeyAndOrderFront(nil)
+        if let current, !current.closed {
+            if current.window.isMiniaturized { current.window.deminiaturize(nil) }
+            current.window.makeKeyAndOrderFront(nil)
+        } else {
+            let gallery = GalleryWindow()
+            current = gallery
+            gallery.window.makeKeyAndOrderFront(nil)
+        }
+        NSApp.unhide(nil)
         NSApp.activate()
     }
 
@@ -169,15 +189,34 @@ final class GalleryWindow: NSObject, NSWindowDelegate {
         window.setContentSize(NSSize(width: 1320, height: 860))
         if !window.setFrameUsingName("KumoGallery") { window.center() }
         window.setFrameAutosaveName("KumoGallery")
+        installQuitShortcut()
+    }
+
+    /// A menu bar app has no always-visible application menu, so handle ⌘Q while
+    /// the gallery is open even when the status item is hidden.
+    private func installQuitShortcut() {
+        quitMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "q" {
+                NSApp.terminate(nil)
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeQuitShortcut() {
+        if let quitMonitor { NSEvent.removeMonitor(quitMonitor) }
+        quitMonitor = nil
     }
 
     func windowWillClose(_ notification: Notification) {
+        closed = true
+        removeQuitShortcut()
         // Let the close finish, then drop the window and everything in it.
         DispatchQueue.main.async {
-            if GalleryWindow.current === self {
-                self.window.contentViewController = nil
-                GalleryWindow.current = nil
-            }
+            self.window.contentViewController = nil
+            if GalleryWindow.current === self { GalleryWindow.current = nil }
         }
     }
 }

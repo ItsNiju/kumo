@@ -133,6 +133,7 @@ private struct SidebarRow: View {
 
 private struct GeneralPane: View {
     @AppStorage(Settings.showDockIcon) private var showDockIcon = false
+    @AppStorage(Settings.hideMenuBarIcon) private var hideMenuBarIcon = false
     @AppStorage(Settings.openWindowAtLaunch) private var openWindowAtLaunch = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -156,13 +157,29 @@ private struct GeneralPane: View {
             } header: {
                 Text("App")
             } footer: {
-                Text("Kumo always has a menu bar icon. The Dock icon is optional.")
+                Text("The Dock icon is optional.")
+            }
+
+            Section {
+                Toggle("Hide Kumo from the menu bar", isOn: $hideMenuBarIcon)
+            } header: {
+                Text("Menu Bar")
+            } footer: {
+                Text("Kumo keeps running in the background. To open it again, launch Kumo from Spotlight, Finder or Launchpad.")
             }
 
             Section("Library") {
                 LabeledContent("Library folder") {
                     Button("Show in Finder") { NSWorkspace.shared.open(Library.baseDir) }
                 }
+            }
+
+            Section {
+                Button("Quit Kumo", role: .destructive) { NSApp.terminate(nil) }
+            } header: {
+                Text("Quit")
+            } footer: {
+                Text("You can also press ⌘Q while the gallery is open.")
             }
         }
         .onChange(of: showDockIcon) { AppPresence.applyDockIcon() }

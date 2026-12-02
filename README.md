@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.dmg"><b>Download Kumo</b></a>
+  <a href="https://github.com/ItsNiju/kumo/releases/latest/download/Kumo.dmg"><b>Download Kumo</b></a>
   ·
-  <a href="https://github.com/ItzSudhan/kumo/releases">Releases</a>
+  <a href="https://github.com/ItsNiju/kumo/releases">Releases</a>
   ·
   <a href="#build-from-source">Build from source</a>
 </p>
@@ -35,21 +35,23 @@
   - Playback pauses when the screen is locked or asleep, when windows cover the desktop (including a maximized window that leaves only the menu bar showing), when you're away from the Mac, and in Low Power Mode.
   - About 35 to 45 MB of memory in the menu bar. The gallery window is built when you open it and released when you close it, images are decoded at the size they're shown, and Kumo doesn't open the gallery when it starts at login.
 - Multiple displays, every Space, sits below your desktop icons and lets clicks through.
-- **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, frame rate (Original, 60, 30, 24 or 15 fps), playback speed, all displays or just the main one, Dock icon, start quietly in the menu bar, default download quality, and storage cleanup.
+- **Make it yours** in Settings: Fill, Fit or Stretch scaling, dim the wallpaper so icons stay readable, sound with volume, frame rate (Original, 60, 30, 24 or 15 fps), playback speed, all displays or just the main one, Dock icon, hide the menu bar icon, start quietly in the menu bar, default download quality, and storage cleanup.
 - Favorites, shuffle, auto-rotate (every 15 minutes to once a day, from all wallpapers or favorites only), launch at login and a menu bar menu.
 - **Automatic updates** from GitHub Releases.
 
 ## Install
 
-1. Download [**Kumo.dmg**](https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.dmg) and open it.
+1. Download [**Kumo.dmg**](https://github.com/ItsNiju/kumo/releases/latest/download/Kumo.dmg) and open it.
 2. Drag **Kumo.app** onto the **Applications** shortcut in the installer window.
 3. Open **Kumo** from Applications. Updates need it to live there. Kumo isn't notarized by Apple yet, so the first launch is blocked. Allow it once with either of these:
    - **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Kumo, or
    - in Terminal: `xattr -dr com.apple.quarantine /Applications/Kumo.app`
 
-Prefer a manual install? Download [**Kumo.zip**](https://github.com/ItzSudhan/kumo/releases/latest/download/Kumo.zip), unzip it, and move **Kumo.app** to your **Applications** folder.
+Prefer a manual install? Download [**Kumo.zip**](https://github.com/ItsNiju/kumo/releases/latest/download/Kumo.zip), unzip it, and move **Kumo.app** to your **Applications** folder.
 
-Kumo lives in the menu bar. Close the window any time and reopen it from the menu bar icon.
+Kumo normally lives in the menu bar. Close the window any time and reopen it from the menu bar icon.
+
+Prefer a quieter setup? Turn on **Settings → General → Hide Kumo from the menu bar**. Kumo keeps running in the background, and launching Kumo again from Spotlight, Finder, Launchpad or the Dock reopens the gallery. Quit with ⌘Q or **Settings → General → Quit Kumo**.
 
 **Requirements:** macOS 14 Sonoma or later. The live lock screen needs macOS 26 or later. Universal build for Apple silicon and Intel.
 
@@ -69,14 +71,14 @@ No admin password, private frameworks or system file edits are involved. Only fi
 
 ## Automatic updates
 
-Kumo checks this repo's [latest release](https://github.com/ItzSudhan/kumo/releases/latest) at launch and every 6 hours. When there's a newer version it downloads `Kumo.zip` in the background, checks it against `Kumo.zip.sha256`, confirms it's a valid Kumo build, and shows **Restart to update** in the top bar and menu bar. You can turn automatic downloads off or check manually in **Settings → Updates**.
+Kumo checks this repo's [latest release](https://github.com/ItsNiju/kumo/releases/latest) at launch and every 6 hours. When there's a newer version it downloads `Kumo.zip` in the background, checks it against `Kumo.zip.sha256`, confirms it's a valid Kumo build, and shows **Restart to update** in the top bar and menu bar. You can turn automatic downloads off or check manually in **Settings → Updates**.
 
 ## Build from source
 
 You need Xcode 16 or later (Swift 6 toolchain).
 
 ```bash
-git clone https://github.com/ItzSudhan/kumo.git
+git clone https://github.com/ItsNiju/kumo.git
 cd kumo
 ./build.sh            # builds build/Kumo.app (universal)
 ./build.sh --install  # also copies it to /Applications and launches it
@@ -90,7 +92,7 @@ cd kumo
 scripts/release.sh 1.1.0 "What's new in this version"
 ```
 
-This bumps `VERSION`, builds, creates a drag-to-Applications `build/Kumo.dmg`, zips `Kumo.app`, writes the SHA-256 checksum, tags `v1.1.0`, pushes, and publishes a GitHub Release with `Kumo.dmg`, `Kumo.zip` and `Kumo.zip.sha256`. Every installed copy picks it up automatically. Requires the [GitHub CLI](https://cli.github.com) (`gh auth login`). The DMG uses `create-dmg` when installed (`brew install create-dmg`); otherwise it falls back to `hdiutil`.
+This bumps `VERSION`, builds, creates a drag-to-Applications `build/Kumo.dmg`, zips `Kumo.app`, writes the SHA-256 checksum, tags `v1.1.0`, pushes, and publishes a GitHub Release with `Kumo.dmg`, `Kumo.zip` and `Kumo.zip.sha256`. It publishes to the repository behind `origin`, asks for confirmation first, and refuses to run outside `main`. Installed copies built from this fork pick it up automatically. Requires the [GitHub CLI](https://cli.github.com) (`gh auth login`). The DMG uses `create-dmg` when installed (`brew install create-dmg`); otherwise it falls back to `hdiutil`.
 
 ## Project layout
 

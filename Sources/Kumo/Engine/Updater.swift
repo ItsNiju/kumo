@@ -11,7 +11,8 @@ import Foundation
 @MainActor
 final class Updater: ObservableObject {
     static let shared = Updater()
-    static let repo = "ItzSudhan/kumo"
+    /// Forks should change this to their own `owner/repo` so builds update from their releases.
+    static let repo = "ItsNiju/kumo"
     static let assetName = "Kumo.zip"
 
     struct Release: Equatable {
