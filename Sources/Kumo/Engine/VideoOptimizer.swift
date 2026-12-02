@@ -53,8 +53,10 @@ struct VideoSpec: Equatable {
         let battery = BatteryMode(rawValue: d.string(forKey: Settings.batteryMode) ?? "") ?? .light
         var quality = VideoQuality(rawValue: d.string(forKey: Settings.videoQuality) ?? "") ?? .display
         if onBattery && battery == .light { quality = .light }
-        // Low Power Mode can drop to 720p regardless of the quality above.
-        if ProcessInfo.processInfo.isLowPowerModeEnabled && d.bool(forKey: Settings.lowPower720) {
+        // Low Power Mode can drop to 720p regardless of the quality above, unless it pauses instead.
+        if ProcessInfo.processInfo.isLowPowerModeEnabled,
+           d.bool(forKey: Settings.lowPower720),
+           !d.bool(forKey: Settings.pauseOnLowPower) {
             return VideoSpec(maxWidth: 1280, fps: cap)
         }
         switch quality {

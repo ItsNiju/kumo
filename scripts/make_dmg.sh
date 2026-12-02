@@ -8,10 +8,10 @@ APP="build/Kumo.app"
 DMG="build/Kumo.dmg"
 VOLUME_NAME="Kumo"
 
-if [[ ! -d "$APP" ]]; then
-  echo "$APP not found; building it with ./build.sh..."
-  ./build.sh
-fi
+# Always rebuild so the DMG can never package a stale app.
+rm -rf "$APP"
+echo "Building $APP with ./build.sh..."
+./build.sh
 if [[ ! -d "$APP" ]]; then
   echo "error: $APP was not created." >&2
   exit 1

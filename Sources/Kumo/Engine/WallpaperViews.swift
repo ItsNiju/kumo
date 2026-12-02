@@ -83,6 +83,10 @@ enum Settings {
             batteryMode: BatteryMode.light.rawValue,
             lowPower720: false,
         ])
+        // Kumo 2.0 briefly allowed both Low Power Mode options at once; pause wins.
+        if d.bool(forKey: pauseOnLowPower) && d.bool(forKey: lowPower720) {
+            d.set(false, forKey: lowPower720)
+        }
     }
 
     static var currentScaling: Scaling {

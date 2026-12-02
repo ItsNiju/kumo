@@ -564,7 +564,7 @@ private struct PerformancePane: View {
             } header: {
                 Text("Energy")
             } footer: {
-                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" caps the copy at 1920 pixels wide and 24 fps; \"720p\" makes it 1280 pixels wide. \"Use 720p in Low Power Mode\" switches to that 1280-pixel copy while Low Power Mode is on.")
+                Text("Kumo makes a one-time copy of each video at your display's size (HEVC, about 5 seconds) instead of decoding a 4K file for a smaller screen. That roughly halves the video work. \"1080p\" caps the copy at 1920 pixels wide and 24 fps; \"720p\" makes it 1280 pixels wide. In Low Power Mode, Kumo can either pause the wallpaper or switch to that 1280-pixel copy, not both.")
             }
 
             Section {
@@ -593,8 +593,18 @@ private struct PerformancePane: View {
         .onChange(of: pauseWhenCovered) { engine.updatePause() }
         .onChange(of: batteryMode) { engine.reloadContent() }
         .onChange(of: quality) { engine.reloadContent() }
-        .onChange(of: lowPower720) { engine.refreshVideoSpec() }
-        .onChange(of: pauseOnLowPower) { engine.updatePause() }
+        .onChange(of: lowPower720) { _, on in
+            // Only one Low Power Mode behaviour at a time; the guard prevents a ping-pong.
+            if on { pauseOnLowPower = false }
+            engine.reloadContent()
+            engine.updatePause()
+        }
+        .onChange(of: pauseOnLowPower) { _, on in
+            // Only one Low Power Mode behaviour at a time; the guard prevents a ping-pong.
+            if on { lowPower720 = false }
+            engine.reloadContent()
+            engine.updatePause()
+        }
     }
 }
 
